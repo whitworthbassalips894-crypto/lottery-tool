@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1d4ed8">
-<meta name="description" content="三中三 7 码复式工具：下期推荐、特码开奖记录、特码与三中三历史命中回放、开奖补录与一键同步。">
+<meta name="description" content="三中三 7 码复式工具：下期推荐、波色均衡选号、特码与三中三历史命中回放、开奖补录与一键同步。">
 <link rel="manifest" href="./manifest.json">
 <link rel="icon" href="./favicon-32.png">
 <link rel="apple-touch-icon" href="./icon-180.png">
@@ -264,14 +264,7 @@ tr.detail .dg b{color:var(--brand-deep)}
 [hidden]{display:none !important}
 .scroll-hint{display:none;font-size:11px;color:var(--faint);margin:6px 0 0;text-align:right}
 
-/* ---------------- ④ 特码开奖记录 ---------------- */
-.special-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
-.special-item{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:11px;padding:8px 10px;background:#f8fbff}
-.special-item .sp-period{font:800 11.5px/1.3 var(--mono);color:var(--ink-soft)}
-.special-item .sp-meta{margin-left:auto;text-align:right;font-size:10px;color:var(--faint);line-height:1.4}
-.special-item.hit{background:var(--hit-soft);border-color:var(--hit-line)}
-
-/* ---------------- ⑤ 手动补录 ---------------- */
+/* ---------------- ④ 手动补录 ---------------- */
 .manual-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr)) auto minmax(0,1.1fr);gap:8px;align-items:end;margin:12px 0}
 .manual-cell{display:flex;flex-direction:column;gap:5px;min-width:0}
 .manual-cell label{font-size:11px;font-weight:800;color:var(--muted);text-align:center;white-space:nowrap}
@@ -377,11 +370,6 @@ footer{text-align:center;font-size:11.5px;color:var(--faint);line-height:1.9;pad
   .num{min-width:19px;height:19px;font-size:10.5px;border-radius:5px}
   .num.special{min-width:21px;height:21px}
   .scroll-hint{display:block}
-  .special-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-  .special-item{padding:7px 8px;gap:6px}
-  /* 手机上省掉日期，但保留生肖——对看生肖的用户，生肖才是这一栏的重点 */
-  .special-item .sp-meta{font-size:9.5px}
-  .special-item .sp-meta .sp-date{display:none}
   .ledger-head{font-size:12px}
   .ledger-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .manual-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -398,7 +386,7 @@ footer{text-align:center;font-size:11.5px;color:var(--faint);line-height:1.9;pad
       <span class="brand-mark" aria-hidden="true">3<span style="font-size:10px">中</span>3</span>
       <span class="brand-text">
         <h1>三中三 · 7码复式工具 <span class="pill">前6平码 + 第7位特码</span></h1>
-        <span class="brand-sub">下期推荐 · 特码开奖记录 · 特码与三中三历史命中 · 开奖补录与一键同步</span>
+        <span class="brand-sub">下期推荐 · 波色均衡选号 · 特码与三中三历史命中 · 开奖补录与一键同步</span>
       </span>
     </div>
     <span class="build-tag" id="headerBuild" title="代码版本：电脑和手机版本号不一致时，版本号小的那台是旧缓存，清一下缓存或等自动更新">--</span>
@@ -410,7 +398,6 @@ footer{text-align:center;font-size:11.5px;color:var(--faint);line-height:1.9;pad
       <a href="#recommend">下期推荐</a>
       <a href="#ledgerSection">我的跟号</a>
       <a href="#history">历史命中</a>
-      <a href="#special">特码记录</a>
       <a href="#manual">开奖录入</a>
       <a href="#sync">数据同步</a>
     </nav>
@@ -434,7 +421,7 @@ footer{text-align:center;font-size:11.5px;color:var(--faint);line-height:1.9;pad
     <div class="hero-balls balls" id="latestBalls" aria-label="最新开奖号码，末位为特码"></div>
     <details class="fold slim">
       <summary>平码 / 特码口径</summary>
-      <div class="fold-body"><p class="hero-note">前 6 位平码用于三中三命中核对；第 7 位特码单独记录、单独统计命中。下期 7 码由「热冷随机 v1」规则化生成：3热+2冷+2随机，按确定性种子可复现，会随数据更新而变化。</p></div>
+      <div class="fold-body"><p class="hero-note">前 6 位平码用于三中三命中核对；第 7 位特码单独记录、单独统计命中。下期 7 码由「波色均衡 v1」规则化生成：红波 3 + 蓝波 2 + 绿波 2，按确定性种子可复现，会随数据更新而变化。</p></div>
     </details>
   </section>
 
@@ -451,8 +438,8 @@ footer{text-align:center;font-size:11.5px;color:var(--faint);line-height:1.9;pad
     </div>
     <div class="ticket">
       <div class="ticket-top">
-        <span class="ticket-name">📌 热冷随机 v1 · 复式</span>
-        <span class="pill subtle">3热+2冷+2随机 · 可追踪</span>
+        <span class="ticket-name">📌 波色均衡 v1 · 复式</span>
+        <span class="pill subtle">红3 蓝2 绿2 · 可追踪</span>
         <span class="spacer"></span>
         <span class="pill warn" id="recommendCost">35 组 × 2 元 = 70 元</span>
       </div>
@@ -465,8 +452,8 @@ footer{text-align:center;font-size:11.5px;color:var(--faint);line-height:1.9;pad
     <details class="fold">
       <summary>选号口径与概率说明</summary>
       <div class="fold-body">
-        <div class="info-box">选号口径为<b>热冷随机 v1（固定规则）</b>：3 热（近 60 期平码高频）+ 2 冷（当前遗漏较大）+ 2 随机（剩余号码按确定性种子抽取），基于每期之前的历史开奖生成 7 码；同一规则版本、同一数据和目标期号可复现。回放采用 walk-forward（每期只用当期之前数据），回测仅供参考，不改变彩票随机性。7码复式包含 35 组，按每组 2 元计共 70 元；回放按中奖组返奖 700 倍（1,400 元，含本金）模拟。实际售价、奖金、开奖时间及玩法请以当地合法销售机构规则为准。购买前请同步并核对期号。</div>
-        <p class="note">算法实现位于 <code>src/engine.js</code> 的 <code>buildHcrTrace()</code> / <code>run3in3At()</code>。规则版本 <code>hcr-v1</code>，种子由规则版本+目标期+历史长度+最后一期期号确定。7中3＝1组 · 7中4＝4组 · 7中5＝10组 · 7中6＝20组（指组合数量，不代表奖金）。7 码是否含当期特码另见「历史命中 · 特码」视图。</p>
+        <div class="info-box">选号口径为<b>波色均衡 v1（固定规则）</b>：号码先按波色分成红/蓝/绿三池，红池取 3 个、蓝池 2 个、绿池 2 个；每个池内按近 60 期平码频次（高→低）、当前遗漏（低→高）、号码大小排出前 10 个候选，再用确定性种子按配额抽取，基于每期之前的历史开奖生成 7 码；同一规则版本、同一数据和目标期号可复现。回放采用 walk-forward（每期只用当期之前数据），回测仅供参考，不改变彩票随机性。7码复式包含 35 组，按每组 2 元计共 70 元；回放按中奖组返奖 700 倍（1,400 元，含本金）模拟。实际售价、奖金、开奖时间及玩法请以当地合法销售机构规则为准。购买前请同步并核对期号。</div>
+        <p class="note">算法实现位于 <code>src/engine.js</code> 的 <code>buildWbcTrace()</code> / <code>run3in3At()</code>。规则版本 <code>wbc-v1</code>，种子由规则版本+目标期+历史长度+最后一期期号确定。7中3＝1组 · 7中4＝4组 · 7中5＝10组 · 7中6＝20组（指组合数量，不代表奖金）。7 码是否含当期特码另见「历史命中 · 特码」视图。</p>
       </div>
     </details>
   </section>
@@ -479,7 +466,7 @@ footer{text-align:center;font-size:11.5px;color:var(--faint);line-height:1.9;pad
     </div>
     <details class="fold">
       <summary>账本口径</summary>
-      <div class="fold-body"><p class="note">从你选择的日期起，按每期热冷随机 v1 推荐 7 码（35 组 × 2 元）累计投入、返奖、盈亏与回本缺口。账本只保存在当前浏览器；建议在「数据同步」里定期导出备份。</p></div>
+      <div class="fold-body"><p class="note">从你选择的日期起，按每期波色均衡 v1 推荐 7 码（35 组 × 2 元）累计投入、返奖、盈亏与回本缺口。账本只保存在当前浏览器；建议在「数据同步」里定期导出备份。</p></div>
     </details>
     <div class="ledger" id="ledger">
       <div class="ledger-head">
@@ -536,24 +523,10 @@ footer{text-align:center;font-size:11.5px;color:var(--faint);line-height:1.9;pad
     <div class="more"><button type="button" class="btn ghost sm" id="historyMore" hidden>加载更多 50 期</button><span class="note" id="historyAll" hidden></span></div>
   </section>
 
-  <!-- ④ 特码开奖记录（按期） -->
-  <section class="card" id="special" aria-labelledby="specialTitle">
-    <div class="card-head">
-      <div class="card-title"><span class="sec-bar"></span><h2 id="specialTitle">4. 特码开奖记录</h2><span class="pill">按期查看</span></div>
-      <div class="card-tools"><span class="pill subtle" id="specialCount">--</span></div>
-    </div>
-    <details class="fold">
-      <summary>怎么看特码记录</summary>
-      <div class="fold-body"><p class="note">按开奖期号由近到远展示每期第 7 位特码，球色对应波色，并标注开奖日期与生肖；<b>金框</b>表示当期主推 7 码命中该特码。仅显示有效开奖，特码缺失的期次标为 <span class="num unknown">--</span>。</p></div>
-    </details>
-    <div class="special-grid" id="specialList"></div>
-    <div class="more"><button type="button" class="btn ghost sm" id="specialMore" hidden>加载更多 30 期</button><span class="note" id="specialAll" hidden></span></div>
-  </section>
-
-  <!-- ⑤ 开奖录入（手动补录） -->
+  <!-- ④ 开奖录入（手动补录） -->
   <section class="card" id="manual" aria-labelledby="manualTitle">
     <div class="card-head">
-      <div class="card-title"><span class="sec-bar"></span><h2 id="manualTitle">5. 开奖录入</h2><span class="pill subtle">手动补录 · 存本机</span></div>
+      <div class="card-title"><span class="sec-bar"></span><h2 id="manualTitle">4. 开奖录入</h2><span class="pill subtle">手动补录 · 存本机</span></div>
       <div class="card-tools"><span class="pill subtle" id="manualCount">手动记录 0 条</span></div>
     </div>
     <details class="fold">
@@ -584,10 +557,10 @@ footer{text-align:center;font-size:11.5px;color:var(--faint);line-height:1.9;pad
     <div id="manualFlash"></div>
   </section>
 
-  <!-- ⑥ 数据同步 -->
+  <!-- ⑤ 数据同步 -->
   <section class="card" id="sync" aria-labelledby="syncTitle">
     <div class="card-head">
-      <div class="card-title"><span class="sec-bar"></span><h2 id="syncTitle">6. 数据同步</h2><span class="pill subtle" id="sourceTag">上游数据源</span></div>
+      <div class="card-title"><span class="sec-bar"></span><h2 id="syncTitle">5. 数据同步</h2><span class="pill subtle" id="sourceTag">上游数据源</span></div>
       <div class="card-tools">
         <span class="pill warn" id="syncHint" hidden></span>
         <button class="btn ghost" id="checkBtn" type="button">🔎 检查更新</button>

@@ -2,8 +2,8 @@
 const SOURCE_URL = 'https://whitworthbassalips894-crypto.github.io/Number-selection-tool/data/draws.json';
 const STORAGE_KEY = 'three_in_three_sync_v1';
 // 版本号与 sw.js 缓存名一起提升，避免旧缓存与新代码混用。
-const APP_BUILD = '2026.11.28-r17';
-const HISTORY_PAGE = 50, SPECIAL_PAGE = 30, RECENT_WINDOW = 100;
+const APP_BUILD = '2026.12.01-r18';
+const HISTORY_PAGE = 50, RECENT_WINDOW = 100;
 // 检查更新只取上游文件开头一小段，读出 latestId / updatedAt 即可判断差几期。
 const SOURCE_PROBE_RANGE = 'bytes=0-1023';
 // 一位数号码输入后等待这么久没有继续输入，就自动跳到下一格（手机上省掉每格再点一次）。
@@ -11,7 +11,7 @@ const SINGLE_DIGIT_ADVANCE_MS = 700;
 
 let records = [], replay = [], excluded = [], sourceUpdated = '', recommendation = null, builtinRecords = [];
 let historyView = 'special', selectedScope = 'recent', expanded = '', query = '', onlyHit = false, quickFilter = 'all';
-let historyLimit = HISTORY_PAGE, specialLimit = SPECIAL_PAGE;
+let historyLimit = HISTORY_PAGE;
 let lastSync = null, upstream = null, rangeProbeOk = false, builtinLabel = '', builtinUpdated = '', initNote = '';
 let followSince = '', editingManual = null;
 
@@ -211,7 +211,7 @@ function safePersist() {
 function createRecommendation(rows) {
   const label = nextLabelOf(rows.at(-1).label), p = parseLabel(label);
   const plan = run3in3At(rows, rows.length, p.year, p.periodNum, periodToDate(p.year, p.periodNum));
-  // 热冷随机 v1：3热+2冷+2随机，确定性种子，可追踪复现
+  // 波色均衡 v1：红 3 + 蓝 2 + 绿 2，确定性种子，可追踪复现
   return { label, numbers: plan.opt, picks: plan.picks, date: plan.date, method: plan.method, trace: plan.trace };
 }
 function recommendDetailHtml(rec) {
@@ -223,14 +223,14 @@ function compositionHtml(rec) {
   const nums = rec && rec.numbers;
   if (!nums || nums.length !== 7) return '';
   const t = rec.trace;
-  if (!t) return '<span class="chip">规则 <b>3热2冷2随机</b></span>';
+  if (!t) return '<span class="chip">规则 <b>波色均衡 v1</b></span>';
   const fmt = arr => arr.map(pad2).join('、');
   const seedShort = (t.seed >>> 0).toString(16).toUpperCase().padStart(8, '0');
   return [
-    `规则 <b>3热2冷2随机</b>`,
-    `热 <b>${fmt(t.pickedHot)}</b>`,
-    `冷 <b>${fmt(t.pickedCold)}</b>`,
-    `随机 <b>${fmt(t.pickedRandom)}</b>`,
+    `规则 <b>波色均衡 v1</b>`,
+    `红波 <b>${fmt(t.picked.red)}</b>`,
+    `蓝波 <b>${fmt(t.picked.blue)}</b>`,
+    `绿波 <b>${fmt(t.picked.green)}</b>`,
     `种子 <b>${seedShort}</b>`
   ].map(x => `<span class="chip">${x}</span>`).join('');
 }
@@ -309,7 +309,6 @@ function render() {
   renderRecommendation();
   renderHistory();
   renderLedger();
-  renderSpecialList();
   renderManualState();
   renderSyncStrip();
   renderDecisionBanner();
@@ -339,24 +338,6 @@ function renderRecommendation() {
   el('recommendPicks').innerHTML = recommendDetailHtml(recommendation);
   const copyText = el('recommendCopyText');
   if (copyText) copyText.textContent = nums.length === 7 ? nums.map(pad2).join('，') : '--';
-}
-function renderSpecialList() {
-  const rows = records.slice().reverse();
-  const shown = rows.slice(0, specialLimit);
-  const hitLabels = new Set(replay.filter(r => r.specialHit).map(r => r.label));
-  el('specialList').innerHTML = shown.map(r => {
-    const hit = hitLabels.has(r.label);
-    const ball = r.special == null ? '<span class="ball sm ghost">--</span>' : ballHtml(r.special, { size: 'sm' });
-    const meta = r.special == null ? '未记录' : `<span class="sp-date">${esc((r.date || '').slice(5))}<br></span>${esc(zodiacOfNumber(r.special, r.date))}${hit ? '<br><b>7码中特</b>' : ''}`;
-    return `<div class="special-item${hit ? ' hit' : ''}" title="${esc(r.label)} 第7位特码${r.special == null ? '未记录' : ' ' + pad2(r.special)}${hit ? ' · 主推7码命中' : ''}">
-      <span class="sp-period">${esc(r.label)}</span>${ball}<span class="sp-meta">${meta}</span></div>`;
-  }).join('') || '<p class="note">暂无有效开奖数据。</p>';
-  const withSpecial = records.filter(r => r.special != null).length;
-  el('specialCount').textContent = `共 ${records.length} 期 · 已记录特码 ${withSpecial} 期 · 显示 ${shown.length} 期`;
-  const specialDone = rows.length > 0 && specialLimit >= rows.length;
-  el('specialMore').hidden = specialDone;
-  el('specialAll').hidden = !specialDone;
-  el('specialAll').textContent = specialDone ? `已全部加载 ${rows.length} 期` : '';
 }
 function renderManualState() {
   const manual = manualRecords(records);
@@ -491,8 +472,8 @@ function renderHistory() {
   el('onlyHitLabel').textContent = historyView === 'special' ? '仅看命中特码' : '仅看有奖期';
   el('historyScopeTag').textContent = selectedScope === 'recent' ? `近${RECENT_WINDOW}期` : selectedScope === 'all' ? `全部${replay.length}期` : selectedScope + '年';
   el('historyNote').innerHTML = historyView === 'special'
-    ? '每期主推为<b>热冷随机 v1（3热+2冷+2随机）</b>规则化生成的 7 码：近 60 期平码频次定热码、遗漏定冷码，剩余按确定性种子随机补齐；同一数据与期号可复现。此处核对开奖<b>第 7 位特码</b>是否落在 7 码内。特码命中只做记录与命中率统计，<b>不折算金额</b>，也不并入三中三奖金；随机基线 7/49 ≈ 14.3%。<b>样本小时波动很大</b>：近 100 期的 95% 区间是 7.4%~21.1%，看结论请切到「全部」。历史回放为 walk-forward，回测仅供参考，不改变彩票随机性。'
-    : '每期主推为<b>热冷随机 v1（3热+2冷+2随机）</b>规则化生成的 7 码：近 60 期平码频次定热码、遗漏定冷码，剩余按确定性种子随机补齐；同一数据与期号可复现。核对<b>前 6 位平码</b>：命中组数 = C(命中平码数, 3)。理论口径：随机 7 码命中 ≥3 个平码 3.10%/期（平均 32.3 期一次）；每期 35 组、每组 2 元、中奖组总返奖 700 倍（1,400 元，含本金）模拟，未计税费。<b>该赔率下每期期望 −¥16.81（返奖 76%）</b>，实测盈亏请先与期望对照再看。表中「7码中特」一列始终显示，切到本视图也不会丢失特码命中记录。';
+    ? '每期主推为<b>波色均衡 v1（红3 蓝2 绿2）</b>规则化生成的 7 码：号码先按波色分成红/蓝/绿三池，每池按近 60 期平码频次（高→低）、遗漏（低→高）排出前 10 个候选，再用确定性种子按配额抽出 3+2+2；同一数据与期号可复现。此处核对开奖<b>第 7 位特码</b>是否落在 7 码内。特码命中只做记录与命中率统计，<b>不折算金额</b>，也不并入三中三奖金；随机基线 7/49 ≈ 14.3%。<b>样本小时波动很大</b>：近 100 期的 95% 区间是 7.4%~21.1%，看结论请切到「全部」。历史回放为 walk-forward，回测仅供参考，不改变彩票随机性。'
+    : '每期主推为<b>波色均衡 v1（红3 蓝2 绿2）</b>规则化生成的 7 码：号码先按波色分成红/蓝/绿三池，每池按近 60 期平码频次（高→低）、遗漏（低→高）排出前 10 个候选，再用确定性种子按配额抽出 3+2+2；同一数据与期号可复现。核对<b>前 6 位平码</b>：命中组数 = C(命中平码数, 3)。理论口径：随机 7 码命中 ≥3 个平码 3.10%/期（平均 32.3 期一次）；每期 35 组、每组 2 元、中奖组总返奖 700 倍（1,400 元，含本金）模拟，未计税费。<b>该赔率下每期期望 −¥16.81（返奖 76%）</b>，实测盈亏请先与期望对照再看。表中「7码中特」一列始终显示，切到本视图也不会丢失特码命中记录。';
 
   renderQuickFilters();
   const base = scopeRows();
@@ -575,7 +556,7 @@ function specialMetricsHtml(sp, s3) {
   </div><div class="metric">
     <div class="metric-head">统计口径</div>
     <div class="calc-line"><span>判定</span><b>主推7码是否含当期特码</b></div>
-    <div class="calc-line"><span>选号依据</span><b>热冷随机 v1（3热+2冷+2随机）</b></div>
+    <div class="calc-line"><span>选号依据</span><b>波色均衡 v1（红3 蓝2 绿2）</b></div>
     <div class="calc-line"><span>金额</span><b>不模拟、不并入</b></div>
     <div class="metric-sub">回放按 walk-forward 逐期生成（每期只用当期之前数据），不是固定号的样本内挑选；但模型仍不保证未来命中率高于随机基线 ${baseline}%。</div>
   </div>`;
@@ -613,7 +594,7 @@ function pick3MetricsHtml(s3, sp) {
     <div class="metric-sub">当前连错 <b>${sp.currentMiss} 期</b> · 最长连错 ${sp.maxMiss} 期（随机中位 ${missRunQuantile(sp.baseline / 100, 0.5)} 期、95 分位 ${missRunQuantile(sp.baseline / 100, 0.05)} 期）<br>随机基线 ${sp.baseline.toFixed(1)}% · 特码命中只记录，不计入上面的模拟奖金。</div>
   </div><div class="metric">
     <div class="metric-head">回放核算说明</div>
-    <div class="calc-line"><span>选号内核</span><b>热冷随机 v1（3热+2冷+2随机）</b></div>
+    <div class="calc-line"><span>选号内核</span><b>波色均衡 v1（红3 蓝2 绿2）</b></div>
     <div class="calc-line"><span>每期投入</span><b>35 组 × 2 元 = 70 元</b></div>
     <div class="calc-line"><span>每组模拟奖金</span><b>2 元 × ${PAYOUT_MULTIPLIER} = ${money(PRIZE_PER_GROUP)}</b></div>
     <div class="calc-line"><span>命中组数</span><b>C(命中平码数, 3)</b></div>
@@ -977,7 +958,6 @@ function bindStaticEvents() {
   if (checkBtn) checkBtn.addEventListener('click', () => checkUpdate(false));
   el('viewTabs').querySelectorAll('.seg-btn').forEach(btn => btn.addEventListener('click', () => switchView(btn.dataset.view)));
   el('historyMore').addEventListener('click', () => { historyLimit += HISTORY_PAGE; renderHistory(); });
-  el('specialMore').addEventListener('click', () => { specialLimit += SPECIAL_PAGE; renderSpecialList(); });
   el('historySearch').addEventListener('input', e => { query = e.target.value || ''; historyLimit = HISTORY_PAGE; expanded = ''; renderHistory(); });
   el('onlyHit').addEventListener('change', e => { onlyHit = !!e.target.checked; quickFilter = onlyHit ? 'hit' : 'all'; historyLimit = HISTORY_PAGE; expanded = ''; renderHistory(); });
   el('manualSubmit').addEventListener('click', submitManual);

@@ -70,12 +70,12 @@ test('页面初始化：清除旧快乐8数据、展示最新一期含第7位特
   // 推荐 7 码与关键指标条
   assert.equal((ctx.get('recommendBalls').innerHTML.match(/class="ball (?:red|blue|green) lg"/g) || []).length, 7);
   assert.equal(count(ctx.get('recommendComposition').innerHTML, 'chip'), 5);
-  // 热冷随机 v1：3热+2冷+2随机，确定性种子可追踪；逐号波色/生肖模块已按需求移除
+  // 波色均衡 v1：红3+蓝2+绿2，确定性种子可追踪；逐号波色/生肖模块已按需求移除
   const composition = ctx.get('recommendComposition').innerHTML;
-  assert.match(composition, /3热2冷2随机/);
-  assert.match(composition, /热/);
-  assert.match(composition, /冷/);
-  assert.match(composition, /随机/);
+  assert.match(composition, /波色均衡 v1/);
+  assert.match(composition, /红波/);
+  assert.match(composition, /蓝波/);
+  assert.match(composition, /绿波/);
   assert.match(composition, /种子/);
   const picks = ctx.get('recommendPicks').innerHTML;
   assert.equal(count(picks, 'chip'), 0);
@@ -85,11 +85,16 @@ test('页面初始化：清除旧快乐8数据、展示最新一期含第7位特
   assert.equal(new Set(recommend.numbers).size, 7);
   assert.ok(recommend.numbers.every(n => n >= 1 && n <= 49));
   assert.equal(recommend.picks.map(x => x.num).sort((a, b) => a - b).join(','), Array.from(recommend.numbers).slice().sort((a,b)=>a-b).join(','));
-  assert.equal(recommend.method, 'hcr-v1');
-  assert.equal(recommend.trace.ruleVersion, 'hcr-v1');
-  assert.equal(recommend.trace.pickedHot.length, 3);
-  assert.equal(recommend.trace.pickedCold.length, 2);
-  assert.equal(recommend.trace.pickedRandom.length, 2);
+  assert.equal(recommend.method, 'wbc-v1');
+  assert.equal(recommend.trace.ruleVersion, 'wbc-v1');
+  assert.equal(recommend.trace.picked.red.length, 3);
+  assert.equal(recommend.trace.picked.blue.length, 2);
+  assert.equal(recommend.trace.picked.green.length, 2);
+  // 配额落到位：7 个号码里红 3、蓝 2、绿 2
+  const waves = recommend.picks.map(x => x.wave);
+  assert.equal(waves.filter(w => w === 'red').length, 3);
+  assert.equal(waves.filter(w => w === 'blue').length, 2);
+  assert.equal(waves.filter(w => w === 'green').length, 2);
   const strip = ctx.get('statStrip').innerHTML;
   assert.match(strip, /有效期开奖/);
   assert.match(strip, /下期目标期/);
@@ -97,21 +102,17 @@ test('页面初始化：清除旧快乐8数据、展示最新一期含第7位特
   assert.match(strip, /近100期7码中特/);
 });
 
-test('特码开奖记录按期展示：期号、特码球、日期、生肖与7码中特标记', async () => {
+test('「特码开奖记录」模块已移除：不再有该卡片，但历史命中里的 7 码中特仍在', async () => {
   const ctx = setup(snapshot);
   await flush();
-  const html = ctx.get('specialList').innerHTML;
-  assert.equal(count(html, 'special-item'), 30);
-  assert.equal(count(html, 'special-item hit'), count(html, '7码中特'));
-  assert.ok(html.indexOf('2026-326') < html.indexOf('2026-325'), '应按期号由近到远排列');
-  assert.match(html, /2026-326[\s\S]{0,220}?ball red sm">23</);
-  assert.match(html, /11-20/);
-  assert.match(html, /鼠/);
-  assert.match(ctx.get('specialCount').textContent, /共 1786 期 · 已记录特码 1786 期 · 显示 30 期/);
-  assert.equal(ctx.get('specialMore').hidden, false);
-  ctx.get('specialMore').events.click();
-  assert.equal(count(ctx.get('specialList').innerHTML, 'special-item'), 60);
-  assert.match(ctx.get('specialCount').textContent, /显示 60 期/);
+  // 渲染函数与页面上限变量都已删除，页面不会再去写那个卡片
+  assert.equal(ctx.call('typeof renderSpecialList'), 'undefined');
+  assert.equal(ctx.call('typeof SPECIAL_PAGE'), 'undefined');
+  // 特码命中统计仍在：历史命中视图照常给出 7 码中特列与指标
+  const body = ctx.get('historyBody').innerHTML;
+  assert.ok(count(body, '✓ 7码中特') >= 1, '7码中特记录不应随模块一起消失');
+  assert.match(ctx.get('summary').innerHTML, /7码中特 · 命中率/);
+  assert.match(ctx.get('historyHead').innerHTML, /7码中特/);
 });
 
 test('历史命中默认特码视图：表头、指标卡与逐期徽标', async () => {
@@ -162,10 +163,10 @@ test('切换到三中三视图：金额口径不变，且「7码中特」列与�
   assert.match(summary, /模拟盈亏/);
   assert.match(summary, /7码中特 · 常驻记录/);
   assert.match(summary, /切换视图不丢失/);
-  // 热冷随机规则也必须在指标卡上给出随机对照，避免被误读成「更准」
+  // 波色均衡规则也必须在指标卡上给出随机对照，避免被误读成「更准」
   assert.match(summary, /平均每期命中 <b>0\.\d\d\d<\/b> 个平码（随机基线 0\.857）/);
   assert.match(summary, /随机理论 3\.10%/);
-  assert.match(summary, /热冷随机 v1/);
+  assert.match(summary, /波色均衡 v1/);
   const body = ctx.get('historyBody').innerHTML;
   assert.match(body, /¥(?:0|1,400|5,600|14,000|28,000)/);
   assert.ok(count(body, '✓ 7码中特') >= 1, '三中三视图必须继续显示特码命中');
@@ -250,7 +251,8 @@ test('手动补录开奖：校验、写入本机、刷新页面数据，并可�
   assert.equal(ctx.get('manualUndo').disabled, false);
   assert.equal(ctx.get('manualLabel').value, '2026-328', '保存后应预填下一期期号');
   assert.equal(ctx.get('manualNum1').value, '', '保存后应清空号码输入');
-  assert.match(ctx.get('specialList').innerHTML, /2026-327[\s\S]{0,200}?ball red sm">07</);
+  // 新的一期进入历史命中（特码记录卡片已移除，改在历史命中里核对）
+  assert.match(ctx.get('historyBody').innerHTML, /2026-327/);
   const saved = JSON.parse(ctx.store.get('three_in_three_sync_v1'));
   assert.equal(saved.schema, 2);
   assert.equal(saved.latestId, '2026-327');
@@ -310,11 +312,11 @@ test('一键同步：新增期次并带特码，本机旧数据缺失特码时�
   assert.equal(saved.draws.at(-1).manual, undefined);
 });
 
-test('同步冲突或缺口时不修改本机数据、推荐与特码记录', async () => {
+test('同步冲突或缺口时不修改本机数据、推荐与历史命中', async () => {
   const conflict = { ...snapshot, draws: snapshot.draws.map(d => (d.id === '2026-326' ? { ...d, numbers: [1, 2, 3, 4, 5, 6] } : d)) };
   const ctx = setup(conflict);
   await flush();
-  const before = ctx.get('specialList').innerHTML;
+  const before = ctx.get('historyBody').innerHTML;
   await ctx.get('syncBtn').events.click();
   assert.match(ctx.get('syncStatus').textContent, /冲突/);
   assert.equal(ctx.get('latestIssue').textContent, '2026-326');
@@ -323,7 +325,7 @@ test('同步冲突或缺口时不修改本机数据、推荐与特码记录', as
   assert.equal(saved.latestId, '2026-326');
   assert.equal(saved.draws.length, 1786, '无效期 2022-132 不入库，且冲突数据未写入');
   assert.equal(saved.lastSync.text, '失败');
-  assert.equal(ctx.get('specialList').innerHTML, before);
+  assert.equal(ctx.get('historyBody').innerHTML, before);
   // 特码冲突同样不写入
   const specialConflict = { ...snapshot, draws: snapshot.draws.map(d => (d.id === '2026-326' ? { ...d, special: 1 } : d)) };
   const ctx2 = setup(specialConflict);
@@ -355,7 +357,7 @@ test('特码缺失的旧数据仍可正常使用，并由同步回填特码', as
   assert.equal(ctx.get('latestIssue').textContent, '2026-326');
   assert.match(ctx.get('syncStatus').textContent, /该期特码未记录/);
   assert.match(ctx.get('latestBalls').innerHTML, /ball ghost lg">--</);
-  assert.equal(ctx.get('specialList').innerHTML.includes('ball sm ghost'), true);
+  assert.equal(ctx.get('historyBody').innerHTML.includes('特码未记录'), true);
   // 同步上游（含特码）→ 回填特码，不改动平码
   await ctx.get('syncBtn').events.click();
   assert.match(ctx.get('syncStatus').textContent, /回填特码 1786 期/);
