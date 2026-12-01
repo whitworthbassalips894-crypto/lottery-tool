@@ -107,7 +107,7 @@ test('页面结构：蓝白主题、移动端适配与无障碍关联齐全', { 
   assert.match(indexHtml, /@media \(max-width:640px\)/);
   assert.match(indexHtml, /@media \(max-width:900px\)/);
   const mobile = indexHtml.split('@media (max-width:640px)')[1];
-  for (const rule of ['.table-wrap', 'table.hist', '.special-grid', '.manual-grid', '.stat-strip', '.metrics', '.ball', '.card']) {
+  for (const rule of ['.table-wrap', 'table.hist', '.manual-grid', '.stat-strip', '.metrics', '.ball', '.card']) {
     assert.ok(mobile.includes(rule), '640px 断点未覆盖 ' + rule);
   }
   assert.match(indexHtml, /\.table-wrap\{overflow-x:auto/);
@@ -128,7 +128,7 @@ test('页面结构：蓝白主题、移动端适配与无障碍关联齐全', { 
   for (const table of Array.from(doc.querySelectorAll('table'))) assert.ok(table.querySelector('thead'), '表格缺少 thead');
 });
 
-test('首屏渲染：开奖栏含第7位特码、指标条、推荐、特码记录与历史命中', { skip }, async () => {
+test('首屏渲染：开奖栏含第7位特码、指标条、推荐与历史命中（特码记录模块已移除）', { skip }, async () => {
   const p = await boot(snapshot);
   assert.equal(p.text('totalCount'), '1786');
   assert.equal(p.text('latestIssue'), '2026-326');
@@ -154,9 +154,18 @@ test('首屏渲染：开奖栏含第7位特码、指标条、推荐、特码记�
   const recNums = Array.from(p.get('recommendation').numbers);
   assert.equal(recNums.length, 7);
   assert.equal(p.text('recommendCopyText'), recNums.map(n => String(n).padStart(2, '0')).join('，'));
-  assert.equal(p.get('recommendation').method, 'hcr-v1');
-  assert.equal(p.$$('#specialList .special-item').length, 30);
-  assert.match(p.text('specialCount'), /共 1786 期 · 已记录特码 1786 期 · 显示 30 期/);
+  assert.equal(p.get('recommendation').method, 'wbc-v1');
+  // 「特码开奖记录」模块已从页面移除：卡片、导航入口与相关元素都不该存在
+  assert.equal(p.q('#special'), null, '特码开奖记录卡片应已删除');
+  assert.equal(p.q('#specialList'), null);
+  assert.equal(p.q('#specialMore'), null);
+  assert.equal(p.$$('.anchor-nav a[href="#special"]').length, 0, '导航里不应再有「特码记录」入口');
+  // 选号规则已换成波色均衡 v1：红 3、蓝 2、绿 2
+  const picked = p.get('recommendation').picks;
+  assert.equal(picked.filter(x => x.wave === 'red').length, 3);
+  assert.equal(picked.filter(x => x.wave === 'blue').length, 2);
+  assert.equal(picked.filter(x => x.wave === 'green').length, 2);
+  assert.match(p.html('recommendComposition'), /波色均衡 v1/);
   assert.equal(p.$$('#historyBody tr.row').length, 50);
   assert.equal(p.$$('#historyHead th').length, 5);
   assert.match(p.text('syncStatus'), /特码 23/);
@@ -259,47 +268,38 @@ test('历史命中交互：展开明细、年份范围、搜索、仅看命中�
   assert.equal(p.window.getComputedStyle(p.$('historyMore')).display, 'none', '加载到底后「加载更多」仍可见');
   assert.equal(p.$('historyAll').hidden, false);
   assert.match(p.text('historyAll'), /已显示全部 100 期/);
-  const before = p.$$('#specialList .special-item').length;
-  assert.notEqual(p.window.getComputedStyle(p.$('specialMore')).display, 'none');
-  await p.click('#specialMore');
-  assert.equal(p.$$('#specialList .special-item').length, before + 30);
   assert.deepEqual(p.errors, []);
   p.window.close();
 });
 
-test('特码开奖记录按期展示：期号、波色球、日期、生肖与命中标记', { skip }, async () => {
+test('「特码开奖记录」模块已移除：卡片与导航入口都不在，7码中特记录仍留在历史命中里', { skip }, async () => {
   const p = await boot(snapshot);
-  const items = p.$$('#specialList .special-item');
-  assert.equal(items.length, 30);
-  const first = items[0];
-  assert.equal(first.querySelector('.sp-period').textContent, '2026-326');
-  assert.equal(first.querySelector('.ball').textContent, '23');
-  assert.ok(first.querySelector('.ball').classList.contains('red'), '特码球应带波色');
-  assert.match(first.querySelector('.sp-meta').textContent, /11-22/);
-  assert.match(first.querySelector('.sp-meta').textContent, /猴/);
-  // 是否高亮完全取决于当期主推 7 码是否含特码：与回放结果逐期一致，不写死某一期
+  // 模块整体下线
+  assert.equal(p.q('#special'), null, '特码开奖记录卡片应已删除');
+  assert.equal(p.q('#specialList'), null);
+  assert.equal(p.q('#specialCount'), null);
+  assert.equal(p.q('#specialMore'), null);
+  assert.equal(p.$$('.anchor-nav a[href="#special"]').length, 0, '导航里不应再有「特码记录」入口');
+  assert.doesNotMatch(indexHtml, /特码开奖记录/);
+  // 但特码命中统计仍在：历史命中逐行的 7 码中特与回放逐期一致
   const replay = p.get('replay');
-  const shown = items.map(i => ({
-    label: i.querySelector('.sp-period').textContent,
-    hit: i.classList.contains('hit'),
-    meta: i.querySelector('.sp-meta').textContent
-  }));
-  for (const item of shown) {
-    const row = replay.find(r => r.label === item.label);
-    assert.ok(row, '特码记录 ' + item.label + ' 应在回放中');
-    assert.equal(item.hit, row.specialHit === true, item.label + ' 的特码命中高亮与回放不一致');
-    assert.equal(item.meta.includes('7码中特'), item.hit, item.label + ' 的「7码中特」标注与高亮不一致');
+  const rows = p.$$('#historyBody tr.row');
+  assert.equal(rows.length, 50);
+  const colIndex = p.$$('#historyHead th').map(th => th.textContent).indexOf('7码中特');
+  for (const tr of rows) {
+    // .period 里是「期号 + 日期」两段，取第一个文本节点才是期号
+    const label = tr.querySelector('.period').childNodes[0].textContent.trim();
+    const row = replay.find(r => r.label === label);
+    assert.ok(row, label + ' 应在回放中');
+    const badge = tr.children[colIndex].textContent.trim();
+    assert.equal(badge, row.specialHit === true ? '✓ 7码中特' : '未中', label + ' 的 7 码中特与回放不一致');
   }
-  assert.ok(shown.some(i => i.hit) && shown.some(i => !i.hit), '最近 30 期应同时存在命中与未中');
-  // 由近到远排列
-  const labels = items.map(i => i.querySelector('.sp-period').textContent);
-  assert.deepEqual(labels, [...labels].sort().reverse());
-  // 特码缺失时显示占位，不报错
+  assert.ok(p.$$('#historyBody .badge.win').length >= 1);
+  // 特码缺失的旧数据也不报错：徽标显示「特码未记录」
   const legacy = { ...snapshot, draws: snapshot.draws.map(({ id, date, numbers }) => ({ id, date, numbers })) };
   const p2 = await boot(legacy, null, legacy);
-  assert.ok(p2.html('specialList').includes('ball sm ghost'), '特码缺失应显示占位球');
-  assert.match(p2.text('specialCount'), /已记录特码 0 期/);
   assert.match(p2.text('latestMeta'), /该期特码未记录/);
+  assert.ok(p2.html('historyBody').includes('特码未记录'));
   assert.deepEqual(p2.errors, []);
   p.window.close(); p2.window.close();
 });
@@ -339,7 +339,7 @@ test('开奖录入：真实输入 → 校验 → 保存 → 页面与本机数�
   assert.equal(p.$('manualLabel').value, '2026-328', '保存后预填下一期');
   assert.equal(p.$('manualDate').value, '2026-11-24');
   assert.equal(p.$('manualNum1').value, '');
-  assert.equal(p.$$('#specialList .special-item')[0].querySelector('.sp-period').textContent, '2026-327');
+  assert.match(p.html('historyBody'), /2026-327/);
   const saved = p.storage();
   assert.equal(saved.schema, 2);
   assert.equal(saved.latestId, '2026-327');
@@ -375,7 +375,7 @@ test('一键同步：真实点击后新增期次、带特码、写入本机并�
   assert.equal(p.text('targetIssue'), '2026-328');
   assert.match(p.text('syncStatus'), /新增 1 期/);
   assert.equal(p.$('syncBtn').disabled, false);
-  assert.equal(p.$$('#specialList .special-item')[0].querySelector('.sp-period').textContent, '2026-327');
+  assert.match(p.html('historyBody'), /2026-327/);
   const saved = p.storage();
   assert.equal(saved.draws.at(-1).special, 7);
   assert.equal(saved.draws.at(-1).manual, undefined);
@@ -407,7 +407,7 @@ test('刷新后恢复本机数据：手动补录保留，本机备份与内置�
   assert.equal(p.text('targetIssue'), '2026-328');
   assert.match(p.text('syncStatus'), /本机手动补录 1 条，最新 2026-327/);
   assert.equal(p.$$('#latestBalls .ball-wrap')[6].querySelector('.ball').textContent, '07');
-  assert.equal(p.$$('#specialList .special-item')[0].querySelector('.sp-period').textContent, '2026-327');
+  assert.match(p.html('historyBody'), /2026-327/);
   // 撤销仍然可用
   await p.click('#manualUndo');
   assert.equal(p.text('latestIssue'), '2026-326');
@@ -713,9 +713,9 @@ test('刷新后：记住上次同步结果，上游支持分段请求时自动�
 test('离线打包：sw.js 缓存版本随数据提升，且上游开奖数据始终直连不吃缓存', { skip }, () => {
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   const app = fs.readFileSync(path.join(ROOT, 'src/app.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME='three-in-three-v17'/);
+  assert.match(sw, /const CACHE_NAME='three-in-three-v18'/);
   // 这两个必须一起提升，否则旧缓存会与新代码混用——这条断言就是提醒用的绊线。
-  assert.match(app, /const APP_BUILD = '2026\.11\.28-r17'/);
+  assert.match(app, /const APP_BUILD = '2026\.12\.01-r18'/);
   // 缓存清单包含数据与三个脚本
   for (const asset of ['./index.html', './src/app.js', './src/data.js', './src/engine.js', './data/draws.json']) {
     assert.ok(sw.includes(`'${asset}'`), 'sw.js 预缓存清单缺少 ' + asset);

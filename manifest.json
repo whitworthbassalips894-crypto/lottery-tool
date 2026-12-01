@@ -1,7 +1,7 @@
 {
-  "name": "三中三 · 7码复式 + 特码记录",
+  "name": "三中三 · 7码复式推荐",
   "short_name": "三中三推荐",
-  "description": "基于前6平码的7码复式推荐、特码开奖记录与历史命中回放",
+  "description": "基于前6平码的波色均衡 7 码复式推荐与历史命中回放",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#eef3fb",

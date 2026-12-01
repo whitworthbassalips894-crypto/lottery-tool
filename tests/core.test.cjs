@@ -63,7 +63,7 @@ test('内置快照：前6平码保持不变，并补齐每期第7位特码', () 
   assert.ok(records.every(r => !('manual' in r)));
 });
 
-test('特码记录归一化：无效特码归为未记录；热冷随机v1只用平码历史，特码不影响推荐', () => {
+test('特码记录归一化：无效特码归为未记录；波色均衡v1只用平码历史，特码不影响推荐', () => {
   assert.equal(normalizeSpecial(43), 43);
   assert.equal(normalizeSpecial(0), null);
   assert.equal(normalizeSpecial(50), null);
@@ -78,42 +78,56 @@ test('特码记录归一化：无效特码归为未记录；热冷随机v1只用
   assert.deepEqual(loose.invalid, []);
   // 平码无效仍然整期排除，特码不救回该期
   assert.throws(() => normalizeSource(source([sample('2026-324', [1, 1, 2, 3, 4, 5], 9)], '2026-324')), /没有有效|无效/);
-  // 热冷随机v1只基于平码频次/遗漏选码：改动特码不应影响推荐
+  // 波色均衡v1只基于平码频次/遗漏选码：改动特码不应影响推荐
   const mutated = records.map(r => ({ ...r, special: ((r.special || 1) % 49) + 1 }));
   const mutatedReplay = buildReplay(mutated.slice(0, 400));
   const originalReplay = buildReplay(records.slice(0, 400));
   assert.equal(mutatedReplay.length, originalReplay.length);
-  assert.deepEqual(mutatedReplay.map(r => r.recommended), originalReplay.map(r => r.recommended), '热冷随机v1不应受特码历史影响');
+  assert.deepEqual(mutatedReplay.map(r => r.recommended), originalReplay.map(r => r.recommended), '波色均衡v1不应受特码历史影响');
 });
 
-test('热冷随机 v1 内核：3热2冷2随机、确定性可追踪、walk-forward', () => {
+test('波色均衡 v1 内核：红3蓝2绿2、确定性可追踪、walk-forward', () => {
   const next = engine.nextLabelOf(records.at(-1).label);
   const p = engine.parseLabel(next);
   const rec = engine.run3in3At(records, records.length, p.year, p.periodNum, engine.periodToDate(p.year, p.periodNum));
-  assert.equal(rec.method, 'hcr-v1');
+  assert.equal(rec.method, 'wbc-v1');
   assert.equal(rec.label, next);
   assert.equal(rec.opt.length, 7);
   assert.equal(new Set(rec.opt).size, 7);
   assert.ok(rec.opt.every(n => Number.isInteger(n) && n >= 1 && n <= 49));
   assert.deepEqual(rec.opt, rec.opt.slice().sort((a, b) => a - b), '推荐号码应按升序展示');
+  // 配额：红波 3 个、蓝波 2 个、绿波 2 个
+  const waves = rec.opt.map(n => engine.WAVE_MAP[n]);
+  assert.equal(waves.filter(w => w === 'red').length, 3);
+  assert.equal(waves.filter(w => w === 'blue').length, 2);
+  assert.equal(waves.filter(w => w === 'green').length, 2);
   // 确定性：同样输入得到同样输出
   const again = engine.run3in3At(records, records.length, p.year, p.periodNum, engine.periodToDate(p.year, p.periodNum));
   assert.deepEqual(again.opt, rec.opt);
   assert.deepEqual(again.trace, rec.trace);
-  // 可追踪：trace 包含规则、种子、热冷池与选中结果
-  assert.equal(rec.trace.ruleVersion, 'hcr-v1');
-  assert.equal(rec.trace.hotWindow, 60);
-  assert.equal(rec.trace.pickedHot.length, 3);
-  assert.equal(rec.trace.pickedCold.length, 2);
-  assert.equal(rec.trace.pickedRandom.length, 2);
-  assert.deepEqual([...rec.trace.pickedHot, ...rec.trace.pickedCold, ...rec.trace.pickedRandom].sort((a,b)=>a-b), rec.opt);
+  // 可追踪：trace 包含规则、种子、各波色候选池与选中结果
+  assert.equal(rec.trace.ruleVersion, 'wbc-v1');
+  assert.equal(rec.trace.window, 60);
+  assert.deepEqual(rec.trace.quotas, { red: 3, blue: 2, green: 2 });
+  assert.equal(rec.trace.picked.red.length, 3);
+  assert.equal(rec.trace.picked.blue.length, 2);
+  assert.equal(rec.trace.picked.green.length, 2);
+  for (const wave of ['red', 'blue', 'green']) {
+    assert.equal(rec.trace.pools[wave].length, 10);
+    assert.ok(rec.trace.pools[wave].every(n => engine.WAVE_MAP[n] === wave), wave + ' 候选池里混入别的波色');
+    assert.ok(rec.trace.picked[wave].every(n => rec.trace.pools[wave].includes(n)), wave + ' 选出的号码不在候选池内');
+  }
+  assert.deepEqual(
+    [...rec.trace.picked.red, ...rec.trace.picked.blue, ...rec.trace.picked.green].sort((a, b) => a - b),
+    rec.opt
+  );
   // 动态：历史变化时结果可以变化
   const alt = engine.run3in3At(records.slice(0, 200), 200, p.year, p.periodNum, engine.periodToDate(p.year, p.periodNum));
   assert.equal(alt.opt.length, 7);
   // 历史不足时返回空推荐，不伪造 7 码
   const short = engine.run3in3At(records.slice(0, 30), 30, p.year, p.periodNum, engine.periodToDate(p.year, p.periodNum));
   assert.deepEqual(short.opt, []);
-  assert.equal(short.method, 'hcr-v1');
+  assert.equal(short.method, 'wbc-v1');
   // 随机基线常量与理论值一致（仅用于指标卡对照）
   assert.ok(Math.abs(engine.RANDOM_WIN_RATE - 3.095178) < 1e-5);
   assert.ok(Math.abs(engine.RANDOM_AVG_INTERVAL - 32.3083) < 1e-3);
@@ -124,7 +138,7 @@ test('热冷随机 v1 内核：3热2冷2随机、确定性可追踪、walk-forwa
 });
 
 test('回放逐期只使用同期之前的记录，并同时给出三中三与特码命中', () => {
-  // 热冷随机v1需要足够历史（>=60期）；历史不足的早期期次会跳过
+  // 波色均衡v1需要足够历史（>=60期）；历史不足的早期期次会跳过
   assert.ok(replay.length > 1700 && replay.length <= records.length);
   assert.ok(replay.length < records.length, '早期历史不足时应跳过，而不是伪造推荐');
   assert.ok(replay.every(r => r.recommended.length === 7));
@@ -154,7 +168,7 @@ test('回放逐期只使用同期之前的记录，并同时给出三中三与�
   assert.equal(lastRow.recommended.length, 7);
 });
 
-test('热冷随机v1回放口径：动态推荐、walk-forward、统计口径正确', () => {
+test('波色均衡v1回放口径：动态推荐、walk-forward、统计口径正确', () => {
   const stats = summarizeReplay(replay);
   assert.equal(stats.periods, replay.length);
   assert.ok(stats.periods > 1700);

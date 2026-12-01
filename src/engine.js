@@ -1,5 +1,5 @@
 'use strict';
-// 选号内核（热冷随机 v1，固定规则）：3热 + 2冷 + 2随机，基于历史平码动态计算 7 码推荐；确定性种子，可追踪复现。
+// 选号内核（波色均衡 v1，固定规则）：红 3 + 蓝 2 + 绿 2，基于历史平码动态计算 7 码推荐；确定性种子，可追踪复现。
 const WAVE_MAP = (() => {
   const m = new Array(50).fill('green');
   for (const n of [1,2,7,8,12,13,18,19,23,24,29,30,34,35,40,45,46]) m[n] = 'red';
@@ -95,19 +95,18 @@ function buildAll35Triples(seven) {
 }
 
 // ---------------------------------------------------------------------------
-// 选号内核：热冷随机 v1（固定规则，可追踪）
-// 规则：3热 + 2冷 + 2随机 = 7码。热/冷基于目标期之前的平码历史。
-// 随机选取使用确定性种子，保证同一数据/同一期/同一规则版本可复现。
+// 选号内核：波色均衡 v1（固定规则，可追踪）
+// 规则：红 3 + 蓝 2 + 绿 2 = 7码。号码先按波色分池，每池内部按近 60 期平码
+// 频次（高→低）、遗漏（低→高）、号码大小排序取候选，再用确定性种子按配额抽取。
+// 保证同一数据/同一期/同一规则版本可复现。
 // ---------------------------------------------------------------------------
 
-const HCR_RULE_VERSION = 'hcr-v1';
-const HCR_HOT_WINDOW = 60;
-const HCR_HOT_POOL = 10;
-const HCR_COLD_POOL = 10;
-const HCR_PICK_HOT = 3;
-const HCR_PICK_COLD = 2;
-const HCR_PICK_RANDOM = 2;
-const HCR_MIN_HISTORY = 60;
+const WBC_RULE_VERSION = 'wbc-v1';
+const WBC_WINDOW = 60;          // 频次统计窗口（近 N 期平码）
+const WBC_POOL = 10;            // 每个波色的候选池大小
+const WBC_QUOTA = { red: 3, blue: 2, green: 2 };  // 波色配额：红波池最大（17 个号码），按比例多给 1 个
+const WBC_ORDER = ['red', 'blue', 'green'];
+const WBC_MIN_HISTORY = 60;
 
 function hashString(str) {
   // FNV-1a 32-bit
@@ -140,7 +139,7 @@ function deterministicPick(arr, k, rng) {
   return picked;
 }
 
-function buildHcrTrace(records, P, targetLabel) {
+function buildWbcTrace(records, P, targetLabel) {
   const limit = Math.max(0, Math.min(P, records.length));
   const hist = [];
   for (let i = 0; i < limit; i++) {
@@ -148,11 +147,11 @@ function buildHcrTrace(records, P, targetLabel) {
     if (!r || !Array.isArray(r.numbers) || r.numbers.length !== 6) continue;
     hist.push(r);
   }
-  if (hist.length < HCR_MIN_HISTORY) return null;
+  if (hist.length < WBC_MIN_HISTORY) return null;
 
-  const last60 = hist.slice(-HCR_HOT_WINDOW);
-  const hotFreq = Array(50).fill(0);
-  for (const r of last60) for (const n of r.numbers) if (n >= 1 && n <= 49) hotFreq[n]++;
+  const last60 = hist.slice(-WBC_WINDOW);
+  const freq = Array(50).fill(0);
+  for (const r of last60) for (const n of r.numbers) if (n >= 1 && n <= 49) freq[n]++;
 
   const lastSeen = Array(50).fill(-1);
   for (let i = 0; i < hist.length; i++) for (const n of hist[i].numbers) if (n >= 1 && n <= 49) lastSeen[n] = i;
@@ -161,43 +160,45 @@ function buildHcrTrace(records, P, targetLabel) {
   for (let n = 1; n <= 49; n++) omit[n] = lastSeen[n] < 0 ? t : (t - 1 - lastSeen[n]);
 
   const allNums = Array.from({ length: 49 }, (_, i) => i + 1);
-  const hotRanked = allNums.slice().sort((a, b) =>
-    hotFreq[b] - hotFreq[a] || omit[a] - omit[b] || a - b
-  );
-  const coldRanked = allNums.slice().sort((a, b) =>
-    omit[b] - omit[a] || hotFreq[a] - hotFreq[b] || a - b
-  );
+  // 每个波色单独排名：频次高者优先；频次相同看遗漏（遗漏小＝刚开出过）；再相同按号码升序。
+  // 三个条件全定序，保证同一份历史永远排出同一个顺序（可复现的前提）。
+  const pools = {};
+  for (const wave of WBC_ORDER) {
+    pools[wave] = allNums
+      .filter(n => WAVE_MAP[n] === wave)
+      .sort((a, b) => freq[b] - freq[a] || omit[a] - omit[b] || a - b)
+      .slice(0, WBC_POOL);
+  }
 
-  const hotPool = hotRanked.slice(0, HCR_HOT_POOL);
   const lastLabel = hist[hist.length - 1] ? hist[hist.length - 1].label : '';
-  const seedStr = `${HCR_RULE_VERSION}|${targetLabel}|${limit}|${lastLabel}`;
+  const seedStr = `${WBC_RULE_VERSION}|${targetLabel}|${limit}|${lastLabel}`;
   const seed = hashString(seedStr);
   const rng = mulberry32(seed);
 
-  const pickedHot = deterministicPick(hotPool, HCR_PICK_HOT, rng).sort((a, b) => a - b);
-  const selected = new Set(pickedHot);
-  const coldPool = coldRanked.filter(n => !selected.has(n)).slice(0, HCR_COLD_POOL);
-  const pickedCold = deterministicPick(coldPool, HCR_PICK_COLD, rng).sort((a, b) => a - b);
-  for (const n of pickedCold) selected.add(n);
-  const remainPool = allNums.filter(n => !selected.has(n));
-  const pickedRandom = deterministicPick(remainPool, HCR_PICK_RANDOM, rng).sort((a, b) => a - b);
-  const pick = pickedHot.concat(pickedCold, pickedRandom).sort((a, b) => a - b);
+  // 按配额在各波色候选池里抽取；波色互不相交，理论上不会互相挤占，仍保留去重保险。
+  const picked = {};
+  const selected = new Set();
+  for (const wave of WBC_ORDER) {
+    const pool = pools[wave].filter(n => !selected.has(n));
+    const list = deterministicPick(pool, WBC_QUOTA[wave], rng).sort((a, b) => a - b);
+    picked[wave] = list;
+    for (const n of list) selected.add(n);
+  }
+  const pick = WBC_ORDER.flatMap(w => picked[w]).sort((a, b) => a - b);
 
   return {
-    ruleVersion: HCR_RULE_VERSION,
+    ruleVersion: WBC_RULE_VERSION,
     targetLabel,
     historyCount: limit,
     lastLabel,
     seedStr,
     seed,
-    hotWindow: HCR_HOT_WINDOW,
-    hotPool,
-    coldPool,
-    pickedHot,
-    pickedCold,
-    pickedRandom,
+    window: WBC_WINDOW,
+    quotas: WBC_QUOTA,
+    pools,
+    picked,
     pick,
-    hotFreq,
+    freq,
     omit
   };
 }
@@ -206,10 +207,10 @@ function buildHcrTrace(records, P, targetLabel) {
 function run3in3At(usableAsc, P, year, periodNum, dateStr) {
   const label = `${year}-${String(periodNum).padStart(3, '0')}`;
   const effDate = dateStr || (P > 0 && usableAsc[P - 1] ? usableAsc[P - 1].date : periodToDate(year, periodNum));
-  const trace = buildHcrTrace(usableAsc || [], P, label);
+  const trace = buildWbcTrace(usableAsc || [], P, label);
   if (!trace) {
     return {
-      opt: [], method: HCR_RULE_VERSION, label, date: effDate, picks: [],
+      opt: [], method: WBC_RULE_VERSION, label, date: effDate, picks: [],
       normMeta: new Array(50), trace: null
     };
   }
@@ -218,11 +219,11 @@ function run3in3At(usableAsc, P, year, periodNum, dateStr) {
     num: n,
     wave: WAVE_MAP[n],
     zodiac: zodiacOfNumber(n, effDate),
-    role: trace.pickedHot.includes(n) ? 'hot' : trace.pickedCold.includes(n) ? 'cold' : 'random'
+    role: WAVE_MAP[n]   // 红 / 蓝 / 绿：号码在推荐里承担的角色
   }));
   return {
     opt,
-    method: HCR_RULE_VERSION,
+    method: WBC_RULE_VERSION,
     label,
     date: effDate,
     picks,
@@ -231,12 +232,10 @@ function run3in3At(usableAsc, P, year, periodNum, dateStr) {
       ruleVersion: trace.ruleVersion,
       seed: trace.seed,
       seedStr: trace.seedStr,
-      hotWindow: trace.hotWindow,
-      hotPool: trace.hotPool,
-      coldPool: trace.coldPool,
-      pickedHot: trace.pickedHot,
-      pickedCold: trace.pickedCold,
-      pickedRandom: trace.pickedRandom
+      window: trace.window,
+      quotas: trace.quotas,
+      pools: trace.pools,
+      picked: trace.picked
     }
   };
 }
@@ -257,8 +256,8 @@ function zodiacOfNumber(num, dateStr) {
 }
 
 if (typeof module !== 'undefined') module.exports = {
-  run3in3At, buildHcrTrace,
-  HCR_RULE_VERSION, HCR_HOT_WINDOW, HCR_HOT_POOL, HCR_COLD_POOL, HCR_PICK_HOT, HCR_PICK_COLD, HCR_PICK_RANDOM, HCR_MIN_HISTORY,
+  run3in3At, buildWbcTrace,
+  WBC_RULE_VERSION, WBC_WINDOW, WBC_POOL, WBC_QUOTA, WBC_ORDER, WBC_MIN_HISTORY,
   hashString, mulberry32, deterministicPick,
   validSixNums, parseLabel, nextLabelOf,
   periodToDate, countTriples, buildAll35Triples,
