@@ -216,6 +216,63 @@ test('历史命中：特码与三中三分别展示，7码中特在两个视图�
   p.window.close();
 });
 
+test('历史命中：新增四中四视图，按 C(k,4) 与 7500 倍核算，7码中特仍常驻', { skip }, async () => {
+  const p = await boot(snapshot);
+  const heads = () => p.$$('#historyHead th').map(th => th.textContent);
+  await p.click('#viewTabs .seg-btn[data-view="pick4"]');
+  assert.equal(p.q('#viewTabs .seg-btn.active').dataset.view, 'pick4');
+  assert.deepEqual(heads(), ['期号 / 日期', '开奖号码（末位特码）', '主推 7 码', '命中平码', '四中四组数', '7码中特', '模拟奖金']);
+  assert.equal(p.text('onlyHitLabel'), '仅看有奖期');
+  assert.match(p.text('historyNote'), /C\(命中平码数, 4\)/);
+  assert.match(p.text('historyNote'), /7500 倍（15,000 元，含本金）/);
+  const summary = p.text('summary');
+  assert.match(summary, /四中有奖期占比/);
+  assert.match(summary, /随机理论 0\.22%/);
+  assert.match(summary, /35 组 × 2 元 = ¥70/);
+  assert.match(summary, /2 元 × 7500 = ¥15,000/);
+  assert.match(summary, /C\(命中平码数, 4\)/);
+  assert.match(summary, /这套赔率下的期望值/);
+  assert.match(summary, /-¥32\.83/);
+  assert.match(summary, /若特码也算开奖号/);
+  assert.match(summary, /打平所需倍数/);
+  assert.match(summary, /7码中特 · 常驻记录/);
+  // 每行的四组数必须与回放逐期一致（表格倒序展示最近 50 期）
+  const replay = p.get('replay');
+  const quadCol = heads().indexOf('四中四组数');
+  const rows = p.$$('#historyBody tr.row');
+  assert.equal(rows.length, 50);
+  rows.forEach((tr, i) => {
+    const r = replay[replay.length - 1 - i];
+    const shown = Number(String(tr.children[quadCol].textContent).match(/\d+/)[0]);
+    assert.equal(shown, r.quads, tr.querySelector('.period').textContent + ' 的四组数与回放不一致');
+  });
+  // 7码中特列在四中四视图里同样常驻
+  const spCol = heads().indexOf('7码中特');
+  const badges = rows.map(tr => tr.children[spCol].textContent.trim());
+  assert.ok(badges.every(b => b === '✓ 7码中特' || b === '未中' || b === '特码未记录'));
+  assert.ok(badges.includes('✓ 7码中特'), '四中四视图必须继续显示特码命中');
+  // 「仅看命中」= 四中有奖期（C(k,4)>0）：近 100 期命中数极少（理论约 0.22 次），
+  // 先切到「全部」范围再验证筛选口径，避免把「样本内没有」误判成筛选逻辑错误。
+  await p.click('#yearTabs .tab[data-scope="all"]');
+  await p.check('onlyHit', true);
+  const winRows = p.$$('#historyBody tr.row');
+  assert.ok(winRows.length >= 1, '全部范围内四中四有奖期应能筛出来');
+  assert.ok(winRows.every(tr => tr.classList.contains('row-hit')));
+  assert.ok(winRows.every(tr => String(tr.children[quadCol].textContent).match(/(\d+)/) && Number(String(tr.children[quadCol].textContent).match(/(\d+)/)[1]) > 0));
+  await p.check('onlyHit', false);
+  await p.click('#yearTabs .tab[data-scope="recent"]');
+  // 展开明细：四中四组数、投入与模拟盈亏，且给出命中组合
+  await p.click(p.$$('#historyBody tr.row')[0]);
+  const detail = p.q('#historyBody tr.detail');
+  assert.ok(detail, '点击后应展开明细');
+  assert.equal(detail.querySelector('td').colSpan, 7);
+  assert.match(detail.textContent, /四中四/);
+  assert.match(detail.textContent, /命中组合/);
+  assert.match(detail.textContent, /7码中特：/);
+  assert.deepEqual(p.errors, []);
+  p.window.close();
+});
+
 test('历史命中交互：展开明细、年份范围、搜索、仅看命中、加载更多', { skip }, async () => {
   const p = await boot(snapshot);
   // 展开 / 收起明细
@@ -713,9 +770,9 @@ test('刷新后：记住上次同步结果，上游支持分段请求时自动�
 test('离线打包：sw.js 缓存版本随数据提升，且上游开奖数据始终直连不吃缓存', { skip }, () => {
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   const app = fs.readFileSync(path.join(ROOT, 'src/app.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME='three-in-three-v18'/);
+  assert.match(sw, /const CACHE_NAME='three-in-three-v19'/);
   // 这两个必须一起提升，否则旧缓存会与新代码混用——这条断言就是提醒用的绊线。
-  assert.match(app, /const APP_BUILD = '2026\.12\.01-r18'/);
+  assert.match(app, /const APP_BUILD = '2026\.12\.30-r19'/);
   // 缓存清单包含数据与三个脚本
   for (const asset of ['./index.html', './src/app.js', './src/data.js', './src/engine.js', './data/draws.json']) {
     assert.ok(sw.includes(`'${asset}'`), 'sw.js 预缓存清单缺少 ' + asset);

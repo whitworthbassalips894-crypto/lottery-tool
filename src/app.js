@@ -2,7 +2,7 @@
 const SOURCE_URL = 'https://whitworthbassalips894-crypto.github.io/Number-selection-tool/data/draws.json';
 const STORAGE_KEY = 'three_in_three_sync_v1';
 // 版本号与 sw.js 缓存名一起提升，避免旧缓存与新代码混用。
-const APP_BUILD = '2026.12.01-r18';
+const APP_BUILD = '2026.12.30-r19';
 const HISTORY_PAGE = 50, RECENT_WINDOW = 100;
 // 检查更新只取上游文件开头一小段，读出 latestId / updatedAt 即可判断差几期。
 const SOURCE_PROBE_RANGE = 'bytes=0-1023';
@@ -274,15 +274,22 @@ function searchBreakdown(rows, q) {
   if (byDate) parts.push(`日期 ${byDate} 期`);
   return { rows: hit, label: parts.join(' · '), byLabel, byNumber, byDate };
 }
+// 各视图的「命中」判定：特码看 7 码中特，三中三看 C(k,3)>0，四中四看 C(k,4)>0。
+// 只写一处，避免「仅看命中」和快速筛选各判各的、切换视图后口径打架。
+function viewHit(r) {
+  if (historyView === 'special') return r.specialHit === true;
+  if (historyView === 'pick4') return r.quads > 0;
+  return r.triples > 0;
+}
 function filteredRows(base) {
   let rows = searchBreakdown(base, query).rows;
-  if (onlyHit) rows = rows.filter(r => (historyView === 'special' ? r.specialHit === true : r.triples > 0));
+  if (onlyHit) rows = rows.filter(viewHit);
   if (quickFilter && quickFilter !== 'all') {
-    if (quickFilter === 'hit') rows = rows.filter(r => historyView === 'special' ? r.specialHit === true : r.triples > 0);
-    else if (quickFilter === 'miss') rows = rows.filter(r => historyView === 'special' ? r.specialHit === false : r.triples === 0);
+    if (quickFilter === 'hit') rows = rows.filter(viewHit);
+    else if (quickFilter === 'miss') rows = rows.filter(r => historyView === 'special' ? r.specialHit === false : !viewHit(r));
     else if (quickFilter === 'hit4') rows = rows.filter(r => (r.hits ? r.hits.length : 0) >= 4);
     else if (quickFilter === 'spHit') rows = rows.filter(r => r.specialHit === true);
-    else if (quickFilter === 'streak10') rows = rows.filter(r => historyView === 'special' ? (r.missRun != null && r.missRun >= 10) : r.triples === 0);
+    else if (quickFilter === 'streak10') rows = rows.filter(r => historyView === 'special' ? (r.missRun != null && r.missRun >= 10) : !viewHit(r));
   }
   return rows;
 }
@@ -362,23 +369,29 @@ function rollingRate(rows, window, pred) {
   }
   return out;
 }
-function renderHistoryViz(base, s3, sp) {
+function renderHistoryViz(base, s3, sp, s4) {
   const box = el('historyViz');
   if (!box) return;
   const rows = base.slice(-120);
   if (!rows.length) { box.innerHTML = '<p class="note">暂无数据</p>'; return; }
   const isSpecial = historyView === 'special';
-  const winPred = isSpecial ? (r => r.specialHit === true) : (r => r.triples > 0);
-  const baseline = isSpecial ? sp.baseline : s3.baselineWinningRate;
-  const winLabel = isSpecial ? '特码命中' : '三中三有奖';
+  const isPick4 = historyView === 'pick4';
+  const winPred = isSpecial ? (r => r.specialHit === true) : isPick4 ? (r => r.quads > 0) : (r => r.triples > 0);
+  const baseline = isSpecial ? sp.baseline : isPick4 ? s4.baselineWinningRate : s3.baselineWinningRate;
+  const winLabel = isSpecial ? '特码命中' : isPick4 ? '四中有奖' : '三中三有奖';
   const timeline = rows.map(r => {
-    const w3 = r.triples > 0, wsp = r.specialHit === true;
+    const w3 = r.triples > 0, w4 = r.quads > 0, wsp = r.specialHit === true;
     const cls = ['hit-cell'];
     if (w3) cls.push('win3');
+    if (w4) cls.push('win4');
     if (wsp) cls.push('win-sp');
-    const tip = `${r.label} · 平码命中${(r.hits||[]).length} · ${r.triples}组${r.specialHit==null?' · 特码未记':(r.specialHit?' · 7码中特':' · 特码未中')}`;
+    const tip = `${r.label} · 平码命中${(r.hits||[]).length} · ${r.triples}组三中三/${r.quads}组四中四${r.specialHit==null?' · 特码未记':(r.specialHit?' · 7码中特':' · 特码未中')}`;
     return `<span class="${cls.join(' ')}" data-tip="${esc(tip)}" aria-label="${esc(tip)}"></span>`;
   }).join('');
+  const legend = `<span><i style="background:#f59e0b"></i>三中三有奖</span>`
+    + (isPick4 ? '<span><i style="background:#8b5cf6"></i>四中有奖</span>' : '')
+    + '<span><i style="background:#e2e8f0;box-shadow:inset 0 0 0 2px #2563eb"></i>7码中特</span>'
+    + '<span><i style="background:#e2e8f0"></i>未中</span>';
 
   const roll = rollingRate(base, 20, winPred).slice(-120);
   const W = 600, H = 120, pad = { l: 34, r: 8, t: 10, b: 20 };
@@ -391,34 +404,36 @@ function renderHistoryViz(base, s3, sp) {
   const grid = [0, baseline, Math.round(maxY)].map(v => `<line x1="${pad.l}" y1="${y(v).toFixed(1)}" x2="${W-pad.r}" y2="${y(v).toFixed(1)}" stroke="${v===baseline?'#94a3b8':'#e2e8f0'}" stroke-dasharray="${v===baseline?'4 4':'2 4'}"/><text x="${pad.l-4}" y="${(y(v)+3).toFixed(1)}" text-anchor="end" font-size="9" fill="#64748b">${v.toFixed(0)}%</text>`).join('');
   const area = roll.length ? `${path} L${x(roll.length-1).toFixed(1)} ${(pad.t+innerH).toFixed(1)} L${x(0).toFixed(1)} ${(pad.t+innerH).toFixed(1)} Z` : '';
 
-  const missCur = isSpecial ? sp.currentMiss : (base.length ? (() => { let c=0; for(let i=base.length-1;i>=0;i--){ if(base[i].triples>0) break; c++; } return c; })() : 0);
-  const missMax = isSpecial ? sp.maxMiss : Math.max(0, ...(() => { let m=0,run=0; for(const r of base){ if(r.triples>0){ if(run>m)m=run; run=0; } else run++; } if(run>m)m=run; return [m]; })());
-  const pBase = isSpecial ? sp.baseline/100 : s3.baselineWinningRate/100;
+  const missCur = isSpecial ? sp.currentMiss : (base.length ? (() => { let c=0; for(let i=base.length-1;i>=0;i--){ if(winPred(base[i])) break; c++; } return c; })() : 0);
+  const missMax = isSpecial ? sp.maxMiss : (() => { let m=0,run=0; for(const r of base){ if(winPred(r)){ if(run>m)m=run; run=0; } else run++; } if(run>m)m=run; return m; })();
+  const pBase = baseline / 100;
+  const missName = isSpecial ? '特码' : isPick4 ? '四中四' : '';
   const q50 = missRunQuantile(pBase, 0.5) || 0;
   const q95 = missRunQuantile(pBase, 0.05) || 1;
   const missScale = Math.max(missMax, q95, missCur, 1);
   const mark = (v, label) => `<span class="mark" style="left:${Math.min(100, v/missScale*100)}%" data-label="${esc(label)}"></span>`;
 
+  const baselineText = isPick4 ? baseline.toFixed(2) : baseline.toFixed(1);
   box.innerHTML = `
     <div class="viz-head">
       <span>最近 ${rows.length} 期命中时间轴</span>
-      <span class="legend"><span><i style="background:#f59e0b"></i>三中三有奖</span><span><i style="background:#e2e8f0;box-shadow:inset 0 0 0 2px #2563eb"></i>7码中特</span><span><i style="background:#e2e8f0"></i>未中</span></span>
+      <span class="legend">${legend}</span>
     </div>
     <div class="hit-timeline" aria-label="最近${rows.length}期命中时间轴">${timeline}</div>
-    <div class="viz-head" style="margin-top:12px"><span>20期滚动${winLabel}率</span><span class="legend"><span><i style="background:#2563eb"></i>滚动率</span><span><i style="background:#94a3b8"></i>理论基线 ${baseline.toFixed(1)}%</span></span></div>
+    <div class="viz-head" style="margin-top:12px"><span>20期滚动${winLabel}率</span><span class="legend"><span><i style="background:#2563eb"></i>滚动率</span><span><i style="background:#94a3b8"></i>理论基线 ${baselineText}%</span></span></div>
     <svg class="trend-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="20期滚动${esc(winLabel)}率">
       ${grid}
       <path d="${area}" fill="rgba(37,99,235,.10)" stroke="none"></path>
       <path d="${path}" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"></path>
     </svg>
-    <div class="viz-head" style="margin-top:10px"><span>${isSpecial ? '特码' : '三中三'}连错位置（理论分布）</span><span class="legend"><span>当前 ${missCur} 期</span></span></div>
+    <div class="viz-head" style="margin-top:10px"><span>${missName || '三中三'}连错位置（理论分布）</span><span class="legend"><span>当前 ${missCur} 期</span></span></div>
     <div class="miss-run-bar" aria-label="连错分布">
       ${mark(q50, '中位'+q50)}
       ${mark(q95, '95%'+q95)}
       ${mark(missCur, '当前'+missCur)}
     </div>
     <div class="miss-run-legend"><span>0</span><span>最长 ${missMax} 期 · 中位 ${q50} · 95分位 ${q95}</span><span>${missScale}期</span></div>
-    <p class="trend-note">时间轴与滚动率用于观察波动，不用于预测。当前${isSpecial?'特码':''}连错 ${missCur} 期${missCur >= q95 ? '，已超过理论95分位，但每期概率仍独立不变。' : missCur >= q50 ? '，高于中位数，仍在常见波动范围内。' : '，处于常见范围内。'}</p>`;
+    <p class="trend-note">时间轴与滚动率用于观察波动，不用于预测。当前${missName}连错 ${missCur} 期${missCur >= q95 ? '，已超过理论95分位，但每期概率仍独立不变。' : missCur >= q50 ? '，高于中位数，仍在常见波动范围内。' : '，处于常见范围内。'}</p>`;
 }
 
 function renderQuickFilters() {
@@ -426,7 +441,9 @@ function renderQuickFilters() {
   if (!box) return;
   const defs = historyView === 'special'
     ? [['all', '全部'], ['hit', '只看命中'], ['miss', '只看未中'], ['streak10', '连错≥10期']]
-    : [['all', '全部'], ['hit', '只看有奖'], ['hit4', '命中≥4码'], ['spHit', '7码中特']];
+    : historyView === 'pick4'
+      ? [['all', '全部'], ['hit', '只看有奖'], ['miss', '只看未中'], ['hit4', '命中≥4码'], ['spHit', '7码中特']]
+      : [['all', '全部'], ['hit', '只看有奖'], ['hit4', '命中≥4码'], ['spHit', '7码中特']];
   const examples = !String(query || '').trim()
     ? [['2026-320', '期号示例'], ['11-22', '日期示例'], ['07', '号码示例']]
     : [];
@@ -471,24 +488,31 @@ function renderHistory() {
   });
   el('onlyHitLabel').textContent = historyView === 'special' ? '仅看命中特码' : '仅看有奖期';
   el('historyScopeTag').textContent = selectedScope === 'recent' ? `近${RECENT_WINDOW}期` : selectedScope === 'all' ? `全部${replay.length}期` : selectedScope + '年';
+  const ruleText = '每期主推为<b>波色均衡 v1（红3 蓝2 绿2）</b>规则化生成的 7 码：号码先按波色分成红/蓝/绿三池，每池按近 60 期平码频次（高→低）、遗漏（低→高）排出前 10 个候选，再用确定性种子按配额抽出 3+2+2；同一数据与期号可复现。';
   el('historyNote').innerHTML = historyView === 'special'
-    ? '每期主推为<b>波色均衡 v1（红3 蓝2 绿2）</b>规则化生成的 7 码：号码先按波色分成红/蓝/绿三池，每池按近 60 期平码频次（高→低）、遗漏（低→高）排出前 10 个候选，再用确定性种子按配额抽出 3+2+2；同一数据与期号可复现。此处核对开奖<b>第 7 位特码</b>是否落在 7 码内。特码命中只做记录与命中率统计，<b>不折算金额</b>，也不并入三中三奖金；随机基线 7/49 ≈ 14.3%。<b>样本小时波动很大</b>：近 100 期的 95% 区间是 7.4%~21.1%，看结论请切到「全部」。历史回放为 walk-forward，回测仅供参考，不改变彩票随机性。'
-    : '每期主推为<b>波色均衡 v1（红3 蓝2 绿2）</b>规则化生成的 7 码：号码先按波色分成红/蓝/绿三池，每池按近 60 期平码频次（高→低）、遗漏（低→高）排出前 10 个候选，再用确定性种子按配额抽出 3+2+2；同一数据与期号可复现。核对<b>前 6 位平码</b>：命中组数 = C(命中平码数, 3)。理论口径：随机 7 码命中 ≥3 个平码 3.10%/期（平均 32.3 期一次）；每期 35 组、每组 2 元、中奖组总返奖 700 倍（1,400 元，含本金）模拟，未计税费。<b>该赔率下每期期望 −¥16.81（返奖 76%）</b>，实测盈亏请先与期望对照再看。表中「7码中特」一列始终显示，切到本视图也不会丢失特码命中记录。';
+    ? ruleText + '此处核对开奖<b>第 7 位特码</b>是否落在 7 码内。特码命中只做记录与命中率统计，<b>不折算金额</b>，也不并入三中三奖金；随机基线 7/49 ≈ 14.3%。<b>样本小时波动很大</b>：近 100 期的 95% 区间是 7.4%~21.1%，看结论请切到「全部」。历史回放为 walk-forward，回测仅供参考，不改变彩票随机性。'
+    : historyView === 'pick4'
+      ? ruleText + '核对<b>前 6 位平码</b>：命中组数 = C(命中平码数, 4)。理论口径：随机 7 码命中 ≥4 个平码 0.22%/期（平均 450.7 期一次）；每期 35 组、每组 2 元、中奖组总返奖 7500 倍（15,000 元，含本金）模拟，未计税费。<b>该赔率下每期期望 −¥32.83（返奖 53.1%）</b>，打平需约 14,125 倍，实测盈亏请先与期望对照再看。表中「7码中特」一列始终显示，切到本视图也不会丢失特码命中记录。'
+      : ruleText + '核对<b>前 6 位平码</b>：命中组数 = C(命中平码数, 3)。理论口径：随机 7 码命中 ≥3 个平码 3.10%/期（平均 32.3 期一次）；每期 35 组、每组 2 元、中奖组总返奖 700 倍（1,400 元，含本金）模拟，未计税费。<b>该赔率下每期期望 −¥16.81（返奖 76%）</b>，实测盈亏请先与期望对照再看。表中「7码中特」一列始终显示，切到本视图也不会丢失特码命中记录。';
 
   renderQuickFilters();
   const base = scopeRows();
   const rows = filteredRows(base);
   const shown = rows.slice().reverse().slice(0, historyLimit);
-  const s3 = summarizeReplay(base), sp = summarizeSpecial(base);
-  renderHistoryViz(base, s3, sp);
+  const s3 = summarizeReplay(base), sp = summarizeSpecial(base), s4 = summarizeQuads(base);
+  renderHistoryViz(base, s3, sp, s4);
   const sb = searchBreakdown(base, query);
   el('filterCount').textContent = sb.label
     ? `筛出 ${rows.length} / ${base.length} 期${onlyHit ? '（已叠加「仅看命中」）' : ''} · ${sb.label}`
     : `${base.length} 期`;
-  el('summary').innerHTML = historyView === 'special' ? specialMetricsHtml(sp, s3) : pick3MetricsHtml(s3, sp);
+  el('summary').innerHTML = historyView === 'special' ? specialMetricsHtml(sp, s3)
+    : historyView === 'pick4' ? pick4MetricsHtml(s4, s3, sp)
+    : pick3MetricsHtml(s3, sp);
   el('historyHead').innerHTML = historyView === 'special'
     ? '<tr><th>期号 / 日期</th><th>开奖号码（末位特码）</th><th>主推 7 码</th><th>7码中特</th><th>连错期数</th></tr>'
-    : '<tr><th>期号 / 日期</th><th>开奖号码（末位特码）</th><th>主推 7 码</th><th>命中平码</th><th>三中三组数</th><th>7码中特</th><th>模拟奖金</th></tr>';
+    : historyView === 'pick4'
+      ? '<tr><th>期号 / 日期</th><th>开奖号码（末位特码）</th><th>主推 7 码</th><th>命中平码</th><th>四中四组数</th><th>7码中特</th><th>模拟奖金</th></tr>'
+      : '<tr><th>期号 / 日期</th><th>开奖号码（末位特码）</th><th>主推 7 码</th><th>命中平码</th><th>三中三组数</th><th>7码中特</th><th>模拟奖金</th></tr>';
   el('historyBody').innerHTML = shown.length
     ? shown.map((r, i) => historyRowHtml(r, i) + (expanded === r.label ? detailRowHtml(r) : '')).join('')
     : `<tr class="empty-row"><td colspan="${historyView === 'special' ? 5 : 7}">暂无符合条件的记录，请调整范围、搜索或「仅看命中」。</td></tr>`;
@@ -515,17 +539,25 @@ function historyRowHtml(r, i) {
   if (historyView === 'special') {
     return `<tr class="row${r.specialHit ? ' row-hit' : ''}" data-idx="${i}" tabindex="0" aria-expanded="${expanded === r.label}">${head}${draw}${plan}<td>${specialBadge(r)}</td><td>${r.missRun == null ? '—' : `<span class="badge ${r.missRun === 0 ? 'win' : 'lose'}">${r.missRun} 期</span>`}</td></tr>`;
   }
+  if (historyView === 'pick4') {
+    return `<tr class="row${r.quads > 0 ? ' row-hit' : ''}" data-idx="${i}" tabindex="0" aria-expanded="${expanded === r.label}">${head}${draw}${plan}<td>${r.hits.length} 码</td><td>${r.quads ? `<span class="badge win">${r.quads} 组</span>` : '<span class="badge lose">0 组</span>'}</td><td>${specialBadge(r)}</td><td class="money${r.quadPrize ? ' win' : ''}">${money(r.quadPrize)}</td></tr>`;
+  }
   return `<tr class="row${r.triples > 0 ? ' row-hit' : ''}" data-idx="${i}" tabindex="0" aria-expanded="${expanded === r.label}">${head}${draw}${plan}<td>${r.hits.length} 码</td><td>${r.triples ? `<span class="badge win">${r.triples} 组</span>` : '<span class="badge lose">0 组</span>'}</td><td>${specialBadge(r)}</td><td class="money${r.prize ? ' win' : ''}">${money(r.prize)}</td></tr>`;
 }
 function detailRowHtml(r) {
-  const groups = buildAll35Triples(r.recommended).filter(t => t.split('-').every(n => new Set(r.hits).has(Number(n))));
+  const isPick4 = historyView === 'pick4';
+  const groups = isPick4
+    ? buildAll35Quads(r.recommended).filter(t => t.split('-').every(n => new Set(r.hits).has(Number(n))))
+    : buildAll35Triples(r.recommended).filter(t => t.split('-').every(n => new Set(r.hits).has(Number(n))));
   const cols = historyView === 'special' ? 5 : 7;
   const planLine = `<div class="dg"><b>主推 7 码</b>${r.recommended.map(n => ballHtml(n, { size: 'xs', hit: r.hits.includes(n), special: r.special === n })).join('')}</div>`;
   const specialLine = `<div class="dg"><b>当期特码</b>${r.special == null ? '<span class="num unknown">--</span> 未记录' : ballHtml(r.special, { size: 'xs', special: true, hit: r.specialHit === true }) + ` ${pad2(r.special)}（${WAVE_LABEL[wave(r.special)]} · 生肖${zodiacOfNumber(r.special, r.date)}）`}${r.specialHit == null ? '' : ` · 7码中特：<b>${r.specialHit ? '命中' : '未中'}</b>`}</div>`;
-  const pick3Line = `<div class="dg"><b>三中三</b>命中平码 ${r.hits.length} 码（${r.hits.length ? r.hits.map(pad2).join('、') : '无'}）· ${r.triples} 组 · 投入 ${money(r.cost)} · 模拟奖金 ${money(r.prize)} · 模拟盈亏 ${money(r.prize - r.cost)}</div>`;
+  const hitLine = isPick4
+    ? `<div class="dg"><b>四中四</b>命中平码 ${r.hits.length} 码（${r.hits.length ? r.hits.map(pad2).join('、') : '无'}）· ${r.quads} 组 · 投入 ${money(QUAD_COST_PER_PERIOD)} · 模拟奖金 ${money(r.quadPrize)} · 模拟盈亏 ${money(r.quadPrize - QUAD_COST_PER_PERIOD)}</div>`
+    : `<div class="dg"><b>三中三</b>命中平码 ${r.hits.length} 码（${r.hits.length ? r.hits.map(pad2).join('、') : '无'}）· ${r.triples} 组 · 投入 ${money(r.cost)} · 模拟奖金 ${money(r.prize)} · 模拟盈亏 ${money(r.prize - r.cost)}</div>`;
   const groupsLine = `<div class="dg"><b>命中组合</b>${groups.length ? esc(groups.join('　')) : '无'}</div>`;
   const drawLine = `<div class="dg"><b>开奖</b>平码 ${r.numbers.map(pad2).join('、')} · ${specialLabel(r)}</div>`;
-  return `<tr class="detail"><td colspan="${cols}">${drawLine}${planLine}${specialLine}${pick3Line}${groupsLine}</td></tr>`;
+  return `<tr class="detail"><td colspan="${cols}">${drawLine}${planLine}${specialLine}${hitLine}${groupsLine}</td></tr>`;
 }
 function specialMetricsHtml(sp, s3) {
   const rate = sp.rate.toFixed(1), baseline = sp.baseline.toFixed(1);
@@ -600,6 +632,46 @@ function pick3MetricsHtml(s3, sp) {
     <div class="calc-line"><span>命中组数</span><b>C(命中平码数, 3)</b></div>
     <div class="calc-line"><span>连错参考</span><b>中位 ${missMedian} 期 · 95 分位 ${missP95} 期</b></div>
     <div class="metric-sub">按 ${PAYOUT_MULTIPLIER} 倍为含本金的总返奖计算，未计税费；有奖不等于当期盈利。实际规则请以销售方为准。</div>
+  </div>`;
+}
+function pick4MetricsHtml(s4, s3, sp) {
+  const winRate = s4.winningRate.toFixed(2), returnRate = s4.returnRate.toFixed(1);
+  const net = (s4.net >= 0 ? '+' : '') + s4.net;
+  const sig = significance(s4.winningPeriods, s4.periods, s4.baselineWinningRate);
+  const ci = sig ? `${sig.ci95[0].toFixed(3)}%~${sig.ci95[1].toFixed(3)}%` : '—';
+  const verdictText = sig
+    ? (sig.verdict === 'noise'
+      ? `与随机理论无显著差异（z=${sig.z.toFixed(2)}，n=${s4.periods}）`
+      : `${sig.verdict === 'above' ? '高于' : '低于'}随机理论（z=${sig.z.toFixed(2)}，n=${s4.periods}）`)
+    : '样本不足';
+  const p4 = s4.baselineWinningRate / 100;
+  const missMedian = missRunQuantile(p4, 0.5), missP95 = missRunQuantile(p4, 0.05);
+  const expPrize = Math.round(s4.expectedPrize);
+  const devGroups = s4.groups - s4.periods * EXPECTED_QUADS_PER_PERIOD;
+  return `<div class="metric hero">
+    <div class="metric-head">7码复式 · 四中有奖期占比<span class="pill subtle">随机理论 ${s4.baselineWinningRate.toFixed(2)}%</span></div>
+    <div><span class="metric-val">${winRate}%</span><span class="metric-label">${s4.winningPeriods} / ${s4.periods} 期有奖</span></div>
+    <div class="metric-bar"><div class="metric-fill" style="width:${Math.min(100, s4.winningRate / (s4.baselineWinningRate * 2) * 100)}%"></div></div>
+    <div class="metric-sub"><b>${verdictText}</b> · 95% 区间 <b>${ci}</b><br>平均每期命中 <b>${s4.avgHits.toFixed(3)}</b> 个平码（随机基线 ${s4.baselineAvgHits.toFixed(3)}）<br>模拟奖金 <b>${money(s4.prize)}</b> / 投入 ${money(s4.cost)}（返奖比 ${returnRate}%）· <b>期望奖金 ${money(expPrize)}</b><br>模拟盈亏 ${money(net)} · 累计命中 <b>${s4.groups} 组</b>（期望 ${(s4.periods * EXPECTED_QUADS_PER_PERIOD).toFixed(2)} 组，${devGroups >= 0 ? '多' : '少'} ${Math.abs(devGroups).toFixed(2)} 组）<br>同范围三中三有奖率 <b>${s3.winningRate.toFixed(1)}%</b>（对照：四中四门槛更高、样本更稀）</div>
+  </div><div class="metric warn">
+    <div class="metric-head">这套赔率下的期望值</div>
+    <div><span class="metric-val">${money2(s4.evPerPeriod)}</span><span class="metric-label">每期期望盈亏（${money(QUAD_COST_PER_PERIOD)} 投入）</span></div>
+    <div class="calc-line"><span>只算前6平码</span><b>返奖 ${QUAD_RETURN_RATE.toFixed(1)}%</b></div>
+    <div class="calc-line"><span>若特码也算开奖号</span><b>返奖 ${ALT_QUAD_RETURN_RATE.toFixed(1)}%（+${money2(ALT_QUAD_EV_PER_PERIOD).slice(1)}/期）</b></div>
+    <div class="calc-line"><span>打平所需倍数</span><b>${Math.round(FAIR_QUAD_PAYOUT_MULTIPLIER)} 倍（现按 ${QUAD_PAYOUT_MULTIPLIER} 倍）</b></div>
+    <div class="metric-sub">同一份数据，只因「特码算不算开奖号」，每期期望就从 <b>${money2(s4.evPerPeriod)}</b> 变成 <b>+${money2(ALT_QUAD_EV_PER_PERIOD).slice(1)}</b>。请以你实际下注的销售方规则为准。</div>
+  </div><div class="metric gold">
+    <div class="metric-head">7码中特 · 常驻记录<span class="pill warn">切换视图不丢失</span></div>
+    <div><span class="metric-val">${sp.rate.toFixed(1)}%</span><span class="metric-label">${sp.wins} / ${sp.periods} 期命中</span></div>
+    <div class="metric-sub">当前连错 <b>${sp.currentMiss} 期</b> · 最长连错 ${sp.maxMiss} 期（随机中位 ${missRunQuantile(sp.baseline / 100, 0.5)} 期、95 分位 ${missRunQuantile(sp.baseline / 100, 0.05)} 期）<br>随机基线 ${sp.baseline.toFixed(1)}% · 特码命中只记录，不计入上面的模拟奖金。</div>
+  </div><div class="metric">
+    <div class="metric-head">回放核算说明</div>
+    <div class="calc-line"><span>选号内核</span><b>波色均衡 v1（红3 蓝2 绿2）</b></div>
+    <div class="calc-line"><span>每期投入</span><b>${QUAD_GROUPS_PER_PLAN} 组 × 2 元 = ${money(QUAD_COST_PER_PERIOD)}</b></div>
+    <div class="calc-line"><span>每组模拟奖金</span><b>2 元 × ${QUAD_PAYOUT_MULTIPLIER} = ${money(QUAD_PRIZE_PER_GROUP)}</b></div>
+    <div class="calc-line"><span>命中组数</span><b>C(命中平码数, 4)</b></div>
+    <div class="calc-line"><span>连错参考</span><b>中位 ${missMedian} 期 · 95 分位 ${missP95} 期</b></div>
+    <div class="metric-sub">按 ${QUAD_PAYOUT_MULTIPLIER} 倍为含本金的总返奖计算，未计税费；四中四与三中三是同一份 7 码的两种结算口径，互不折算。实际规则请以销售方为准。</div>
   </div>`;
 }
 

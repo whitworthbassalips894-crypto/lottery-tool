@@ -185,6 +185,43 @@ test('切换到三中三视图：金额口径不变，且「7码中特」列与�
   assert.match(ctx.get('historyBody').innerHTML, /三中三/);
 });
 
+test('切换到四中四视图：按 C(k,4) 与 7500 倍核算，口径与期望值写明', async () => {
+  const ctx = setup(snapshot);
+  await flush();
+  ctx.call('switchView("pick4")');
+  const head = ctx.get('historyHead').innerHTML;
+  for (const col of ['期号 / 日期', '开奖号码（末位特码）', '主推 7 码', '命中平码', '四中四组数', '7码中特', '模拟奖金']) {
+    assert.ok(head.includes(col), '四中四视图缺少列：' + col);
+  }
+  assert.equal(ctx.get('onlyHitLabel').textContent, '仅看有奖期');
+  assert.match(ctx.get('historyNote').innerHTML, /C\(命中平码数, 4\)/);
+  assert.match(ctx.get('historyNote').innerHTML, /7500 倍（15,000 元，含本金）/);
+  const summary = ctx.get('summary').innerHTML;
+  assert.match(summary, /四中有奖期占比/);
+  assert.match(summary, /随机理论 0\.22%/);
+  assert.match(summary, /35 组 × 2 元 = ¥70/);
+  assert.match(summary, /2 元 × 7500 = ¥15,000/);
+  assert.match(summary, /C\(命中平码数, 4\)/);
+  assert.match(summary, /-¥32\.83/);
+  assert.match(summary, /若特码也算开奖号/);
+  assert.match(summary, /7码中特 · 常驻记录/);
+  const body = ctx.get('historyBody').innerHTML;
+  assert.ok(count(body, '✓ 7码中特') >= 1, '四中四视图必须继续显示特码命中');
+  assert.ok(body.includes('badge win') || body.includes('badge lose'));
+  // 「仅看命中」= 四中有奖期：近 100 期理论约 0.22 次命中，先切全部范围验证筛选口径
+  ctx.call('selectedScope = "all"; onlyHit = true; renderHistory()');
+  const only = ctx.get('historyBody').innerHTML;
+  assert.equal(count(only, '>0 组<'), 0, '仅看有奖期不应出现 0 组');
+  assert.ok(count(only, '<tr class="row') >= 1);
+  // 展开明细给出四中四组数与命中组合
+  ctx.call('onlyHit = false; expanded = replay.at(-1).label; renderHistory()');
+  const detail = ctx.get('historyBody').innerHTML;
+  assert.match(detail, /<tr class="detail"><td colspan="7">/);
+  assert.match(detail, /四中四/);
+  assert.match(detail, /命中组合/);
+  assert.match(detail, /7码中特：/);
+});
+
 test('搜索与「仅看命中」筛选：两种视图各自口径', async () => {
   const ctx = setup(snapshot);
   await flush();

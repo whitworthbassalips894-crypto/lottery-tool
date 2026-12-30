@@ -81,6 +81,8 @@ function validSixNums(arr) {
 }
 function zoneOf(n) { return n <= 16 ? 1 : n <= 33 ? 2 : 3; }
 function countTriples(k) { return k < 3 ? 0 : (k * (k - 1) * (k - 2)) / 6; }
+// 四中四：7 码拆成 C(7,4)=35 组四数，命中 k 个平码时中 C(k,4) 组（k<4 时为 0）
+function countQuads(k) { return k < 4 ? 0 : (k * (k - 1) * (k - 2) * (k - 3)) / 24; }
 
 function buildAll35Triples(seven) {
   const res = [];
@@ -88,6 +90,19 @@ function buildAll35Triples(seven) {
     for (let j = i + 1; j < 6; j++) {
       for (let k = j + 1; k < 7; k++) {
         res.push(`${pad2(seven[i])}-${pad2(seven[j])}-${pad2(seven[k])}`);
+      }
+    }
+  }
+  return res;
+}
+function buildAll35Quads(seven) {
+  const res = [];
+  for (let i = 0; i < 4; i++) {
+    for (let j = i + 1; j < 5; j++) {
+      for (let k = j + 1; k < 6; k++) {
+        for (let l = k + 1; l < 7; l++) {
+          res.push(`${pad2(seven[i])}-${pad2(seven[j])}-${pad2(seven[k])}-${pad2(seven[l])}`);
+        }
       }
     }
   }
@@ -249,6 +264,14 @@ const RANDOM_AVG_INTERVAL = 1 / (() => {                // 平均多少期出现
   return p;
 })();
 const RANDOM_WIN_RATE = 100 / RANDOM_AVG_INTERVAL;      // ≈ 3.095%
+// 四中四基线：随机 7 码命中 ≥4 个平码（超几何分布，只核对前 6 平码）
+const RANDOM_QUAD_AVG_INTERVAL = 1 / (() => {
+  const c = (n, k) => { if (k < 0 || k > n) return 0; let v = 1; for (let i = 0; i < k; i++) v = v * (n - i) / (i + 1); return v; };
+  let p = 0;
+  for (let k = 4; k <= 6; k++) p += c(6, k) * c(43, 7 - k) / c(49, 7);
+  return p;
+})();
+const RANDOM_QUAD_WIN_RATE = 100 / RANDOM_QUAD_AVG_INTERVAL;   // ≈ 0.222%
 
 
 function zodiacOfNumber(num, dateStr) {
@@ -260,8 +283,9 @@ if (typeof module !== 'undefined') module.exports = {
   WBC_RULE_VERSION, WBC_WINDOW, WBC_POOL, WBC_QUOTA, WBC_ORDER, WBC_MIN_HISTORY,
   hashString, mulberry32, deterministicPick,
   validSixNums, parseLabel, nextLabelOf,
-  periodToDate, countTriples, buildAll35Triples,
+  periodToDate, countTriples, countQuads, buildAll35Triples, buildAll35Quads,
   RANDOM_AVG_HITS, RANDOM_AVG_INTERVAL, RANDOM_WIN_RATE,
+  RANDOM_QUAD_AVG_INTERVAL, RANDOM_QUAD_WIN_RATE,
   pad2, escapeHtml, zoneOf, maxPeriodOfYear, zodiacOfNumber, yearZodiacBaseIdx, zodiacByBase,
   todayUTC, daysBetween,
   WAVE_MAP, WAVE_COLOR, ZODIACS, LUNAR_NEW_YEAR_DATES
