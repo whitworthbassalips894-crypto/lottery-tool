@@ -770,9 +770,9 @@ test('刷新后：记住上次同步结果，上游支持分段请求时自动�
 test('离线打包：sw.js 缓存版本随数据提升，且上游开奖数据始终直连不吃缓存', { skip }, () => {
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   const app = fs.readFileSync(path.join(ROOT, 'src/app.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME='three-in-three-v19'/);
+  assert.match(sw, /const CACHE_NAME='three-in-three-v20'/);
   // 这两个必须一起提升，否则旧缓存会与新代码混用——这条断言就是提醒用的绊线。
-  assert.match(app, /const APP_BUILD = '2026\.12\.30-r19'/);
+  assert.match(app, /const APP_BUILD = '2026\.12\.30-r20'/);
   // 缓存清单包含数据与三个脚本
   for (const asset of ['./index.html', './src/app.js', './src/data.js', './src/engine.js', './data/draws.json']) {
     assert.ok(sw.includes(`'${asset}'`), 'sw.js 预缓存清单缺少 ' + asset);
@@ -784,6 +784,11 @@ test('离线打包：sw.js 缓存版本随数据提升，且上游开奖数据�
   assert.ok(bypass > 0, 'sw.js 应放行上游数据请求');
   assert.ok(bypass < cacheMatch, '放行判断必须在读缓存之前');
   assert.match(fetchHandler, /if\(url\.pathname\.indexOf\('\/Number-selection-tool\/'\)===0\) return;/);
+  // 代码资源（.js/.css/.html）必须网络优先：旧策略对 JS 先缓存后更新，
+  // 新版本上线后浏览器里残留旧 app.js，新 HTML 配旧脚本会让新功能「按钮在、切换没变化」。
+  assert.ok(sw.includes('function isNetworkFirst'), 'sw.js 应有网络优先判定函数');
+  assert.ok(sw.includes('(js|css|html)'), '网络优先应覆盖 .js/.css/.html 代码资源');
+  assert.ok(sw.includes("req.mode==='navigate'"), '页面导航必须网络优先');
   // 内置快照与上游最新期一致，避免"打包即过期"
   assert.equal(snapshot.latestId, '2026-326');
   assert.equal(snapshot.draws.length, 1787);
