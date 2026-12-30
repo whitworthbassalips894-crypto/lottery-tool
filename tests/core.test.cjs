@@ -3,13 +3,16 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const engine = require('../src/engine.js');
 const {
-  normalizeSource, mergeSource, mergeLocal, buildReplay, summarizeReplay, summarizeSpecial,
+  normalizeSource, mergeSource, mergeLocal, buildReplay, summarizeReplay, summarizeQuads, summarizeSpecial,
   normalizeSpecial, parsePastedNumbers, pickPastedSeven, validateManualDraw, appendManualDraw,
   replaceLastManual, followLedger, significance, missRunQuantile,
   undoLastManual, manualRecords, storagePayload,
   COST_PER_PERIOD, PRIZE_PER_GROUP, SPECIAL_BASELINE_RATE,
+  QUAD_PAYOUT_MULTIPLIER, QUAD_PRIZE_PER_GROUP, QUAD_GROUPS_PER_PLAN, QUAD_COST_PER_PERIOD,
   EXPECTED_GROUPS_PER_PERIOD, EXPECTED_PRIZE_PER_PERIOD, EV_PER_PERIOD, THEORY_RETURN_RATE,
-  ALT_RETURN_RATE, FAIR_PAYOUT_MULTIPLIER
+  ALT_RETURN_RATE, FAIR_PAYOUT_MULTIPLIER,
+  EXPECTED_QUADS_PER_PERIOD, EXPECTED_QUAD_PRIZE_PER_PERIOD, EV_QUAD_PER_PERIOD, QUAD_RETURN_RATE,
+  ALT_QUAD_EV_PER_PERIOD, ALT_QUAD_RETURN_RATE, FAIR_QUAD_PAYOUT_MULTIPLIER
 } = require('../src/data.js');
 const snapshot = require('../data/draws.json');
 
@@ -184,6 +187,64 @@ test('波色均衡v1回放口径：动态推荐、walk-forward、统计口径正
   const groups = replay.reduce((sum, r) => sum + r.triples, 0);
   assert.equal(stats.cost, stats.periods * 70);
   assert.equal(stats.prize, groups * 1400);
+});
+
+test('四中四回测：同一份 7 码拆 35 组四数，命中组数 = C(命中平码数, 4)', () => {
+  // 组合数本身：k<4 为 0，4→1、5→5、6→15、7→35
+  assert.deepEqual([0, 1, 3, 4, 5, 6, 7].map(engine.countQuads), [0, 0, 0, 1, 5, 15, 35]);
+  const seven = [3, 11, 22, 35, 41, 48, 7];
+  assert.equal(engine.buildAll35Quads(seven).length, 35);
+  assert.equal(new Set(engine.buildAll35Quads(seven)).size, 35, '35 组四数应互不重复');
+  // 逐期：quads 与 quadPrize 都由命中平码数推出，且与三中三互不影响
+  for (const r of replay.slice(0, 120)) {
+    const k = r.hits.length;
+    assert.equal(r.quads, engine.countQuads(k));
+    assert.equal(r.quadPrize, r.quads * QUAD_PRIZE_PER_GROUP);
+    assert.equal(r.quads > 0, k >= 4);
+    assert.ok(r.quads <= r.triples || r.triples === 0, '命中 4 组必先有 3 组');
+  }
+  const s4 = summarizeQuads(replay);
+  assert.equal(s4.periods, replay.length);
+  assert.equal(s4.groups, replay.reduce((sum, r) => sum + r.quads, 0));
+  assert.equal(s4.winningPeriods, replay.filter(r => r.quads > 0).length);
+  assert.equal(s4.cost, s4.periods * QUAD_COST_PER_PERIOD);
+  assert.equal(s4.prize, s4.groups * QUAD_PRIZE_PER_GROUP);
+  assert.equal(s4.net, s4.prize - s4.cost);
+  assert.equal(s4.baselineWinningRate, engine.RANDOM_QUAD_WIN_RATE);
+  // 实测应在随机基线附近（模型不保证跑赢）
+  assert.ok(s4.winningRate > 0 && s4.winningRate < 2, `四中有奖率 ${s4.winningRate} 异常`);
+  assert.ok(s4.groups < 100, `全样本四组数 ${s4.groups} 异常`);
+  // 与三中三同一份数据：组数、期数一致，只是结算口径不同
+  const s3 = summarizeReplay(replay);
+  assert.equal(s4.periods, s3.periods);
+  assert.ok(s4.groups <= s3.groups, '四组数不应超过三组数');
+  // 手工样例：命中 4 码 = 1 组四数；命中 6 码 = 15 组
+  const sample = [{ quads: 1 }, { quads: 5 }, { quads: 15 }];
+  const stats = summarizeQuads(sample);
+  assert.equal(stats.groups, 21);
+  assert.equal(stats.winningPeriods, 3);
+  assert.equal(stats.winningRate, 100);
+  assert.equal(stats.prize, 21 * QUAD_PRIZE_PER_GROUP);
+  assert.equal(summarizeQuads([]).periods, 0);
+});
+
+test('四中四理论期望：7500 倍含本金 → 返奖约 53%，打平需约 14125 倍', () => {
+  assert.equal(QUAD_PAYOUT_MULTIPLIER, 7500);
+  assert.equal(QUAD_GROUPS_PER_PLAN, 35);
+  assert.equal(QUAD_PRIZE_PER_GROUP, 2 * 7500);
+  assert.equal(QUAD_COST_PER_PERIOD, 70);
+  assert.equal(Math.round(EXPECTED_QUADS_PER_PERIOD * 1e6) / 1e6, 0.002478);
+  assert.equal(Math.round(EXPECTED_QUAD_PRIZE_PER_PERIOD * 100) / 100, 37.17);
+  assert.equal(Math.round(QUAD_RETURN_RATE * 10) / 10, 53.1);
+  assert.equal(Math.round(EV_QUAD_PER_PERIOD * 100) / 100, -32.83);
+  // 打平所需含本金倍数：低于它就是抽水
+  assert.ok(FAIR_QUAD_PAYOUT_MULTIPLIER > 14000 && FAIR_QUAD_PAYOUT_MULTIPLIER < 14300);
+  // 若销售方把特码也算开奖号（共 7 个号），同一份 7500 倍结论翻号
+  assert.equal(Math.round(ALT_QUAD_RETURN_RATE * 10) / 10, 123.9);
+  assert.ok(ALT_QUAD_EV_PER_PERIOD > 0);
+  // 随机基线：命中 ≥4 个平码约 0.22%/期
+  assert.ok(Math.abs(engine.RANDOM_QUAD_WIN_RATE - 0.221856) < 1e-5);
+  assert.ok(engine.RANDOM_QUAD_AVG_INTERVAL > 440 && engine.RANDOM_QUAD_AVG_INTERVAL < 460);
 });
 
 test('三中三金额口径不变：每注2元、中奖总返奖700倍', () => {

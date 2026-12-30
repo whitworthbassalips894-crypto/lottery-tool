@@ -34,6 +34,29 @@ const ALT_RETURN_RATE = ALT_EXPECTED_GROUPS * PRIZE_PER_GROUP / COST_PER_PERIOD 
 // 打平所需的含本金倍数：低于它就是抽水。
 const FAIR_PAYOUT_MULTIPLIER = COST_PER_PERIOD / (EXPECTED_GROUPS_PER_PERIOD * UNIT_STAKE);
 
+// ---------------------------------------------------------------------------
+// 四中四：与三中三同一份 7 码，只是把 7 码拆成 C(7,4)=35 组四数。
+// 命中组数 = C(命中平码数, 4)，只核对前 6 个平码（特码不参与，与三中三一致）。
+// 模拟赔率按 7500 倍（含本金）：每组 2 元 → 15,000 元/组，35 组每期投入仍是 70 元。
+// ---------------------------------------------------------------------------
+const QUAD_PAYOUT_MULTIPLIER = 7500;
+const QUAD_PRIZE_PER_GROUP = UNIT_STAKE * QUAD_PAYOUT_MULTIPLIER;
+const QUAD_GROUPS_PER_PLAN = 35;                       // C(7,4)
+const QUAD_COST_PER_PERIOD = UNIT_STAKE * QUAD_GROUPS_PER_PLAN;
+function hypergeomGroupsQuad(drawn) {
+  let e = 0;
+  for (let k = 4; k <= Math.min(drawn, 7); k++) e += C(drawn, k) * C(49 - drawn, 7 - k) / C(49, 7) * C(k, 4);
+  return e;
+}
+const EXPECTED_QUADS_PER_PERIOD = hypergeomGroupsQuad(6);
+const EXPECTED_QUAD_PRIZE_PER_PERIOD = EXPECTED_QUADS_PER_PERIOD * QUAD_PRIZE_PER_GROUP;
+const EV_QUAD_PER_PERIOD = EXPECTED_QUAD_PRIZE_PER_PERIOD - QUAD_COST_PER_PERIOD;
+const QUAD_RETURN_RATE = EXPECTED_QUAD_PRIZE_PER_PERIOD / QUAD_COST_PER_PERIOD * 100;
+const ALT_EXPECTED_QUADS = hypergeomGroupsQuad(7);
+const ALT_QUAD_EV_PER_PERIOD = ALT_EXPECTED_QUADS * QUAD_PRIZE_PER_GROUP - QUAD_COST_PER_PERIOD;
+const ALT_QUAD_RETURN_RATE = ALT_EXPECTED_QUADS * QUAD_PRIZE_PER_GROUP / QUAD_COST_PER_PERIOD * 100;
+const FAIR_QUAD_PAYOUT_MULTIPLIER = QUAD_COST_PER_PERIOD / (EXPECTED_QUADS_PER_PERIOD * UNIT_STAKE);
+
 // 连错（连续未中）期数的分位数：P(连错 ≥ n) = (1-p)^(n-1)，解出 n = 1 + ln(q)/ln(1-p)。
 // 用来把「已经 N 期没中，是不是快出了」按下去——号码固定、开奖独立，随机跟号本来就会有这么长的连错。
 // 取最近整数：例如三中三 p=3.095% 时中位 23 期、95 分位 96 期，与逐期模拟一致。
@@ -186,31 +209,41 @@ function buildReplay(records) {
     if (plan.opt.length !== 7) return [];
     const actual = new Set(r.numbers), hits = plan.opt.filter(n => actual.has(n));
     const triples = countTriples(hits.length);
+    const quads = countQuads(hits.length);
     const special = r.special == null ? null : r.special;
     return [{
-      ...r, recommended: plan.opt, hits, triples,
+      ...r, recommended: plan.opt, hits, triples, quads,
       cost: COST_PER_PERIOD, prize: triples * PRIZE_PER_GROUP,
+      quadPrize: quads * QUAD_PRIZE_PER_GROUP,
       special, specialHit: special == null ? null : plan.opt.includes(special)
     }];
   });
 }
-function summarizeReplay(rows) {
+// 三中三与四中四共用同一套统计形状：只是「按哪一档组数结算、按哪档赔率」不同。
+// 期望口径只由「结算口径 + 赔率」决定，与选号好坏无关，避免把抽样噪声当成号码优劣。
+function summarizeGroupRows(rows, groupKey, prizePerGroup, expectedPrizePerPeriod, evPerPeriod, theoryReturnRate, baselineWinningRate) {
   const periods = rows.length;
-  const winningPeriods = rows.filter(r => r.triples > 0).length;
-  const groups = rows.reduce((total, r) => total + r.triples, 0);
-  const cost = periods * COST_PER_PERIOD, prize = groups * PRIZE_PER_GROUP;
+  const winningPeriods = rows.filter(r => r[groupKey] > 0).length;
+  const groups = rows.reduce((total, r) => total + r[groupKey], 0);
+  const cost = periods * COST_PER_PERIOD, prize = groups * prizePerGroup;
   return { periods, winningPeriods, groups, cost, prize, net: prize - cost,
     winningRate: periods ? winningPeriods / periods * 100 : 0,
     returnRate: cost ? prize / cost * 100 : 0,
     // 平均每期命中平码数：与随机 7 码的 6×7/49 对照，用来判断回放差异是否只是抽样噪声。
     avgHits: periods ? rows.reduce((total, r) => total + (r.hits ? r.hits.length : 0), 0) / periods : 0,
     baselineAvgHits: RANDOM_AVG_HITS,
-    baselineWinningRate: RANDOM_WIN_RATE,
-    // 期望口径：固定 7 码与随机 7 码在数学上等价，每期的期望只由「结算口径 + 赔率」决定。
-    // 给出期望奖金，才能判断实测盈亏是手气还是抽水——不给的话用户会把噪声当成号码好坏。
-    expectedPrize: periods * EXPECTED_PRIZE_PER_PERIOD,
-    theoryReturnRate: THEORY_RETURN_RATE,
-    evPerPeriod: EV_PER_PERIOD };
+    baselineWinningRate,
+    expectedPrize: periods * expectedPrizePerPeriod,
+    theoryReturnRate,
+    evPerPeriod };
+}
+function summarizeReplay(rows) {
+  return summarizeGroupRows(rows, 'triples', PRIZE_PER_GROUP, EXPECTED_PRIZE_PER_PERIOD,
+    EV_PER_PERIOD, THEORY_RETURN_RATE, RANDOM_WIN_RATE);
+}
+function summarizeQuads(rows) {
+  return summarizeGroupRows(rows, 'quads', QUAD_PRIZE_PER_GROUP, EXPECTED_QUAD_PRIZE_PER_PERIOD,
+    EV_QUAD_PER_PERIOD, QUAD_RETURN_RATE, RANDOM_QUAD_WIN_RATE);
 }
 // 特码命中：当期主推 7 码里是否包含开奖第 7 位特码。只记录命中与命中率，不折算金额。
 function summarizeSpecial(rows) {
@@ -383,12 +416,15 @@ function storagePayload(rows, updatedAt, invalid, extra) {
   };
 }
 if (typeof module !== 'undefined') module.exports = {
-  normalizeSource, mergeSource, mergeLocal, buildReplay, summarizeReplay, summarizeSpecial,
+  normalizeSource, mergeSource, mergeLocal, buildReplay, summarizeReplay, summarizeQuads, summarizeSpecial,
   normalizeSpecial, sameSix, parsePastedNumbers, pickPastedSeven, stripPasteNoise, validateManualDraw,
   appendManualDraw, replaceLastManual, followLedger, significance,
   undoLastManual, manualRecords, storagePayload, missRunQuantile,
   UNIT_STAKE, PAYOUT_MULTIPLIER, GROUPS_PER_PLAN, COST_PER_PERIOD, PRIZE_PER_GROUP,
+  QUAD_PAYOUT_MULTIPLIER, QUAD_PRIZE_PER_GROUP, QUAD_GROUPS_PER_PLAN, QUAD_COST_PER_PERIOD,
   SPECIAL_BASELINE_RATE, SPECIAL_RECENT_WINDOW, STORAGE_SCHEMA,
   EXPECTED_GROUPS_PER_PERIOD, EXPECTED_PRIZE_PER_PERIOD, EV_PER_PERIOD, THEORY_RETURN_RATE,
-  ALT_EXPECTED_GROUPS, ALT_EV_PER_PERIOD, ALT_RETURN_RATE, FAIR_PAYOUT_MULTIPLIER, hypergeomGroups
+  ALT_EXPECTED_GROUPS, ALT_EV_PER_PERIOD, ALT_RETURN_RATE, FAIR_PAYOUT_MULTIPLIER, hypergeomGroups,
+  EXPECTED_QUADS_PER_PERIOD, EXPECTED_QUAD_PRIZE_PER_PERIOD, EV_QUAD_PER_PERIOD, QUAD_RETURN_RATE,
+  ALT_EXPECTED_QUADS, ALT_QUAD_EV_PER_PERIOD, ALT_QUAD_RETURN_RATE, FAIR_QUAD_PAYOUT_MULTIPLIER, hypergeomGroupsQuad
 };
