@@ -1,8 +1,13 @@
 'use strict';
-const CACHE_NAME='three-in-three-v20'; // 与 app.js 的 APP_BUILD 一起提升
+const CACHE_NAME='three-in-three-v21'; // 与 app.js 的 APP_BUILD 一起提升
 const assets=['./','./index.html','./src/engine.js','./src/data.js','./src/app.js','./data/draws.json','./manifest.json','./icon-192.png','./icon-512.png','./icon-180.png','./favicon-32.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(assets)).then(()=>self.skipWaiting())));
-self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('kl8-tool-cache-')||k.startsWith('three-in-three-')&&k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
+self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('kl8-tool-cache-')||k.startsWith('three-in-three-')&&k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim()).then(()=>{
+  // 新版 sw 激活后通知所有页面刷新：用户可能只刷新了一次，这次加载的脚本请求
+  // 仍由旧 sw 处理，要等下次刷新才拿到与 HTML 配套的脚本。主动广播让页面立即重载，
+  // 避免「按钮在、切换没变化」的新旧脚本混用。
+  self.clients.matchAll().then(clients=>{ for(const c of clients){ try{ c.postMessage({type:'sw-updated'}); }catch(e){} } });
+})));
 // 网络优先的判定：页面导航与代码资源（.js/.css/.html）必须每次拿最新版。
 // 旧策略对 JS 用「先缓存、后台更新」：新版本上线后，浏览器里还留着旧 app.js，
 // 新 HTML（有新按钮）配旧脚本（不认识新视图），点击新功能时旧脚本按默认分支渲染，

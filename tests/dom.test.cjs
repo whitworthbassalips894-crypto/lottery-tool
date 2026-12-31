@@ -770,9 +770,9 @@ test('刷新后：记住上次同步结果，上游支持分段请求时自动�
 test('离线打包：sw.js 缓存版本随数据提升，且上游开奖数据始终直连不吃缓存', { skip }, () => {
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   const app = fs.readFileSync(path.join(ROOT, 'src/app.js'), 'utf8');
-  assert.match(sw, /const CACHE_NAME='three-in-three-v20'/);
+  assert.match(sw, /const CACHE_NAME='three-in-three-v21'/);
   // 这两个必须一起提升，否则旧缓存会与新代码混用——这条断言就是提醒用的绊线。
-  assert.match(app, /const APP_BUILD = '2026\.12\.30-r20'/);
+  assert.match(app, /const APP_BUILD = '2026\.12\.30-r21'/);
   // 缓存清单包含数据与三个脚本
   for (const asset of ['./index.html', './src/app.js', './src/data.js', './src/engine.js', './data/draws.json']) {
     assert.ok(sw.includes(`'${asset}'`), 'sw.js 预缓存清单缺少 ' + asset);
@@ -789,6 +789,12 @@ test('离线打包：sw.js 缓存版本随数据提升，且上游开奖数据�
   assert.ok(sw.includes('function isNetworkFirst'), 'sw.js 应有网络优先判定函数');
   assert.ok(sw.includes('(js|css|html)'), '网络优先应覆盖 .js/.css/.html 代码资源');
   assert.ok(sw.includes("req.mode==='navigate'"), '页面导航必须网络优先');
+  // 新版 sw 激活后应广播更新通知，页面收到后自动重载，确保脚本与 HTML 配套
+  assert.ok(sw.includes('sw-updated'), 'sw.js 激活后应广播 sw-updated 通知');
+  assert.ok(sw.includes('matchAll'), 'sw.js 应向所有客户端广播更新');
+  // app.js 应监听该消息并重载页面
+  assert.ok(app.includes("addEventListener('message'"), 'app.js 应监听 serviceWorker message');
+  assert.ok(app.includes('sw-updated'), 'app.js 应处理 sw-updated 并重载');
   // 内置快照与上游最新期一致，避免"打包即过期"
   assert.equal(snapshot.latestId, '2026-326');
   assert.equal(snapshot.draws.length, 1787);
