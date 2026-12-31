@@ -2,7 +2,7 @@
 const SOURCE_URL = 'https://whitworthbassalips894-crypto.github.io/Number-selection-tool/data/draws.json';
 const STORAGE_KEY = 'three_in_three_sync_v1';
 // 版本号与 sw.js 缓存名一起提升，避免旧缓存与新代码混用。
-const APP_BUILD = '2026.12.30-r20';
+const APP_BUILD = '2026.12.30-r21';
 const HISTORY_PAGE = 50, RECENT_WINDOW = 100;
 // 检查更新只取上游文件开头一小段，读出 latestId / updatedAt 即可判断差几期。
 const SOURCE_PROBE_RANGE = 'bytes=0-1023';
@@ -1143,6 +1143,14 @@ async function init() {
     el('syncBtn').disabled = true;
     status('初始化失败：' + (e.message || e) + '。请通过网站访问并检查网络。');
   }
-  if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
+    // 新版 sw 激活后会广播 sw-updated，页面收到后立即重载，确保脚本与 HTML 配套，
+    // 避免「按钮在、切换没变化」的新旧脚本混用。只重载一次，避免循环。
+    let swReloaded = false;
+    navigator.serviceWorker.addEventListener('message', e => {
+      if (e.data && e.data.type === 'sw-updated' && !swReloaded) { swReloaded = true; location.reload(); }
+    });
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
 }
 init();
